@@ -1,49 +1,222 @@
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #09090a;
+  --text: #f2f1ec;
+  --body: #a3a3a8;
+  --quiet: #828288;
+  --line: #ffffff14;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+* { box-sizing: border-box; margin: 0; padding: 0; }
 
 html {
-  height: 100%;
+  background: var(--bg);
+  color-scheme: dark;
+  interpolate-size: allow-keywords;
+  scrollbar-color: #333337 var(--bg);
+  -webkit-text-size-adjust: 100%;
 }
-
-html,
 body {
-  max-width: 100vw;
-  overflow-x: hidden;
-}
-
-body {
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+  color: var(--body);
+  font: 400 0.875rem/1.7 var(--font-sans), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-* {
-  box-sizing: border-box;
-  padding: 0;
-  margin: 0;
+::selection { background: var(--text); color: var(--bg); }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+h1, h2, h3, strong, dt { font-weight: 500; }
+:focus-visible { outline: 1.5px solid var(--text); outline-offset: 4px; border-radius: 3px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Sparks rise out of a low glow. Both dim behind the column. */
+.embers {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  background: radial-gradient(circle max(60vw, 70vh) at 50% 125%, #e0762c48, transparent);
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(50% - 500px), #0007 calc(50% - 300px), #0007 calc(50% + 300px), #000 calc(50% + 500px));
+  mask-image: linear-gradient(90deg, #000 calc(50% - 500px), #0007 calc(50% - 300px), #0007 calc(50% + 300px), #000 calc(50% + 500px));
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
+/* One narrow column */
+main { width: min(100% - 48px, 560px); margin: 0 auto; padding: 56px 0 0; }
+section { margin-top: 80px; }
+h2 { scroll-margin-top: 48px; margin-bottom: 24px; color: var(--quiet); font-size: 0.875rem; }
+h3 { color: var(--text); font-size: 0.875rem; }
+
+a { padding-block: 4px; color: var(--text); text-decoration: underline 1px #ffffff38; text-underline-offset: 4px; transition: text-decoration-color 0.2s; }
+@media (hover: hover) { a:hover { text-decoration-color: currentColor; } }
+
+/* Entrance: each beat comes up out of a blur just after the one before it (see rise.ts). Groups on the first screen
+   follow the intro; those below wait to be scrolled to (see Reveal.tsx). The hidden state lives in the keyframes, so
+   nothing can get stuck invisible. */
+[data-rise] { animation: fade 0.6s var(--ease) calc(var(--base, 0ms) + var(--delay, 0ms)) backwards; }
+[data-reveal] { --base: 380ms; }
+[data-reveal="shown"] { --base: 0ms; }
+[data-reveal="wait"] :is([data-rise], .graph, .wordmark) { animation: none; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-rise] { animation-name: rise; }
+  h1 [data-rise] { --travel: 14px; --blur: 6px; animation-duration: 0.7s; }
+}
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(var(--travel, 10px)); filter: blur(var(--blur, 4px)); } }
+@media print { [data-reveal] :is([data-rise], .graph, .wordmark) { animation: none; opacity: 1; } }
+
+/* Intro */
+/* Drawn at 280 x 78 and shown at twice that. Narrow screens crop the sides, not the pixels. */
+.banner { height: 156px; margin-bottom: 32px; border-radius: 10px; overflow: hidden; background: linear-gradient(#141826, #1b1e29 80%, #141317 81%); }
+.banner canvas { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 44% 50%; image-rendering: pixelated; cursor: pointer; touch-action: pan-y; user-select: none; opacity: 0; transition: opacity 0.9s ease-out; }
+.banner canvas[data-ready] { opacity: 1; }
+h1 span { display: inline-block; }
+h1 { color: var(--text); font-size: 1.5rem; line-height: 1.3; letter-spacing: -0.02em; }
+.who { color: var(--quiet); margin-bottom: 26px; }
+.intro p { text-wrap: pretty; }
+.intro p + p:not(.reach) { margin-top: 14px; }
+.intro .who + p { margin-top: 0; }
+.reach { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; margin-top: 26px; }
+.copy { padding: 4px 0; color: var(--quiet); -webkit-tap-highlight-color: transparent; transition: color 0.2s, scale 0.15s ease-out; }
+.copy:active { scale: 0.96; }
+@media (hover: hover) { .copy:hover { color: var(--text); } }
+.reach .resume { margin-left: auto; }
+
+/* Jobs and projects share one shape: name left, meta right, detail below */
+.job { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; }
+.job + .job, [data-reveal] + .job { margin-top: 36px; }
+.job > :nth-child(n + 3) { grid-column: 1 / -1; }
+.when, .role, .stack { color: var(--quiet); }
+.when { font-variant-numeric: tabular-nums; }
+.point { margin-top: 10px; text-wrap: pretty; }
+.role + .point { margin-top: 12px; }
+.point + .links { margin-top: 10px; }
+.stack { font-size: 0.8125rem; margin-top: 6px; }
+
+/* Projects: a plain list. Hovering one scrolls through its landing page beside the column, or above the row when there is no room beside it.
+   Rows are spaced with padding so the preview doesn't blink off between them. */
+.projects { margin: -18px 0; }
+.project { position: relative; padding: 18px 0; }
+.project + .project { margin-top: 0; }
+.project .links { display: flex; gap: 14px; }
+.project .point { margin-top: 6px; }
+.shot { display: none; }
+@media (hover: hover) and (min-width: 561px) {
+  .project > :not(.shot) { transition: opacity 0.25s; }
+  .projects:has(.project:hover) .project:not(:hover) > :not(.shot) { opacity: 0.5; }
+  .shot { display: block; border: 1px solid transparent; background-clip: padding-box; position: absolute; right: 0; bottom: calc(100% - 6px); z-index: 1; width: 400px; aspect-ratio: 16 / 10; container-type: size; border-radius: 10px; overflow: hidden; background: var(--bg); box-shadow: 0 0 0 1px #ffffff1f, 0 16px 40px #000a; pointer-events: none; opacity: 0; visibility: hidden; transform: translateY(6px); transition: opacity 0.25s, transform 0.4s var(--ease), visibility 0.25s; }
+  .shot img { display: block; width: 100%; height: auto; }
+  .project:hover .shot, .projects:not(:hover) .project:has(:focus-visible) .shot { opacity: 1; visibility: visible; transform: none; }
+  .project:hover .shot img, .projects:not(:hover) .project:has(:focus-visible) .shot img { animation: browse 14s ease-in-out infinite alternate; }
+}
+@keyframes browse { 0%, 9% { transform: none; } 91%, 100% { transform: translateY(calc(100cqh - 100%)); } }
+@media (hover: hover) and (min-width: 1260px) {
+  .shot { right: auto; left: calc(100% + 32px); bottom: auto; top: 50%; --w: min(520px, 50vw - 344px); width: var(--w); margin-top: calc(var(--w) * -0.3125); transform: translateX(-8px); }
 }
 
-@media (prefers-color-scheme: dark) {
-  html {
-    color-scheme: dark;
-  }
+/* GitHub activity, in the campfire's colors */
+.activity, .activity + section { margin-top: 44px; }
+.activity h2 { margin-bottom: 14px; }
+.calendar { position: relative; margin-bottom: 10px; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
+.graph { display: block; width: 100%; height: auto; overflow: visible; }
+/* The year fills in from left to right */
+.activity .graph { animation: fade 0.6s var(--ease) calc(var(--base) + 90ms) backwards; }
+@media (prefers-reduced-motion: no-preference) {
+  .activity .graph { animation: fill 1.1s cubic-bezier(0.65, 0, 0.35, 1) calc(var(--base) + 90ms) backwards; }
+}
+@keyframes fill {
+  from { mask: linear-gradient(90deg, #000 45%, transparent 55%) 100% 0 / 230% 100% no-repeat; }
+  to { mask: linear-gradient(90deg, #000 45%, transparent 55%) 0 0 / 230% 100% no-repeat; }
+}
+.picked { fill: none; stroke: var(--text); stroke-width: 1; }
+
+/* One tooltip for the whole graph. The outer box glides, the inner one opens and closes. */
+.tip { position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; }
+.tip[data-moves] { transition: transform 0.22s var(--ease); }
+.tip-body { display: flex; gap: 8px; padding: 5px 10px; border: 1px solid transparent; border-radius: 8px; background: #1b1b1e; background-clip: padding-box; box-shadow: 0 0 0 1px #ffffff1a, 0 8px 24px #0009; color: var(--body); font-size: 0.75rem; line-height: 1.5; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; scale: 0.97; transition: opacity 0.1s ease-out, scale 0.1s ease-out; }
+.tip[data-open] .tip-body { opacity: 1; scale: 1; transition-duration: 0.15s; }
+.tip strong { color: var(--text); }
+@starting-style { .tip[data-open] .tip-body { opacity: 0; scale: 0.97; } }
+.level-0 { fill: #ffffff0f; }
+.level-1 { fill: #5e2f1a; }
+.level-2 { fill: #a34c1f; }
+.level-3 { fill: #e58330; }
+.level-4 { fill: #ffd07a; }
+
+/* Expandable rows */
+.rows > :first-child { border-top: 1px solid var(--line); }
+.job + .rows { margin-top: 18px; }
+details { border-bottom: 1px solid var(--line); }
+summary { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 20px; padding: 10px 0; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; flex: none; width: 10px; margin-left: -8px; color: var(--quiet); text-align: center; transition: transform 0.3s var(--ease), color 0.2s; }
+details[open] summary::after { transform: rotate(45deg); }
+.name { flex: 1; color: var(--text); }
+.result { color: var(--quiet); font-variant-numeric: tabular-nums; }
+.result strong { color: var(--text); }
+.name, .result { transition: opacity 0.25s; }
+@media (hover: hover) {
+  .rows:has(summary:hover) details:not(:hover, [open]) :is(.name, .result) { opacity: 0.5; }
+  summary:hover::after { color: var(--text); }
+}
+details p { max-width: 460px; text-wrap: pretty; }
+details p:last-child { padding-bottom: 18px; }
+details::details-content { height: 0; overflow: clip; opacity: 0; filter: blur(3px); transition: height 0.2s var(--ease), opacity 0.15s ease-out, filter 0.15s ease-out, content-visibility 0.2s allow-discrete; }
+details[open]::details-content { height: auto; opacity: 1; filter: none; transition-duration: 0.3s; }
+
+dl > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); padding: 5px 0; }
+dt { color: var(--text); }
+
+/* Section links. They stick to the bottom of the screen, then come to rest above the footer instead of covering it. */
+.dock { position: sticky; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 5; display: flex; width: fit-content; margin: 32px auto 0; padding: 4px; border-radius: 99px; background: #18181bf2; box-shadow: 0 0 0 1px #ffffff1c, 0 8px 28px #000a; font-size: 0.75rem; line-height: 1.5; animation: fade 0.6s var(--ease) 0.5s backwards; }
+.dock a { position: relative; margin: 0; padding: 6px 12px; border-radius: 99px; color: #c4c4c8; text-decoration: none; -webkit-tap-highlight-color: transparent; transition: color 0.2s; }
+.dock a[aria-current] { color: var(--bg); }
+@media (hover: hover) { .dock a:not([aria-current]):hover { color: var(--text); } }
+.dock-pill { position: absolute; top: 4px; bottom: 4px; left: 0; border-radius: 99px; background: var(--text); transition: transform 0.3s var(--ease), width 0.3s var(--ease); }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+@media print { .dock { display: none; } }
+
+/* The name closes the page, in the same column as everything else. The links run through the middle of its letters (the g hangs lower). */
+footer { position: relative; width: min(100% - 48px, 560px); margin: 32px auto 0; }
+.wordmark { animation: fade 0.8s ease-out var(--base, 0ms) backwards; display: block; width: 100%; height: auto; aspect-ratio: 560 / 166; }
+footer nav { position: absolute; inset: 38% 0 auto; translate: 0 -50%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 22px; text-shadow: 0 0 6px var(--bg), 0 0 6px var(--bg), 0 0 2px var(--bg); }
+
+@media (max-width: 560px) {
+  main { width: calc(100% - 56px); padding: 28px 0 0; }
+  section { margin-top: 64px; }
+  footer { width: calc(100% - 56px); margin-top: 24px; }
+  .dock { margin-top: 24px; }
+  .dock a { padding-inline: clamp(7px, 7vw - 14px, 12px); }
+  .activity, .activity + section { margin-top: 40px; }
+  .rows summary { position: relative; flex-wrap: wrap; padding-right: 24px; }
+  .rows .name { flex-basis: 100%; }
+  summary::after { position: absolute; right: 0; top: 10px; }
+  .reach .resume { margin-left: 0; flex-basis: 100%; }
+  dl > div { grid-template-columns: 1fr; padding: 7px 0; }
+}
+
+/* Fingers need bigger targets than a mouse: grow the hit area without moving the text */
+@media (pointer: coarse) {
+  a, .copy { display: inline-block; padding: 10px 8px; margin: -10px -8px; }
+  .reach { row-gap: 20px; column-gap: 20px; }
+  .project .links { gap: 26px; }
+  .point + .links { margin-top: 14px; }
+  footer nav { gap: 20px 12px; }
+  .dock a { margin: 0; padding-block: 11px; }
+  summary { padding: 12px 0; }
+  .rows summary::after { top: 12px; }
+}
+
+@media (pointer: coarse) and (max-width: 560px) { .reach .resume { flex-basis: auto; margin-left: -8px; margin-right: 40%; } }
+
+/* Very large, unscaled displays.  */
+@media (min-width: 3000px) { main, footer, .dock { zoom: 1.5; } }
+@media (min-width: 3800px) { main, footer, .dock { zoom: 2; } }
+
+/* Reduced motion keeps the fades and drops everything that travels, scales, blurs or scrolls */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, ::details-content { transition-property: opacity, visibility, color, text-decoration-color !important; }
+  [data-rise] { animation-delay: 0ms; }
+  .project .shot img { animation: none !important; }
 }
