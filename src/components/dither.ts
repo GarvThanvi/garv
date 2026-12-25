@@ -1,9 +1,9 @@
 /** Ordered dithering: brightness is held to a few steps, and a fixed 4 x 4 pattern of dots blends between them. */
 
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((n) => (n + 0.5) / 16);
+export const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((n) => (n + 0.5) / 16);
 
 // Closer together in the dark, where the eye notices steps most. Fewer steps make the dots stronger.
-const STEPS = [0, 11, 20, 32, 48, 70, 96, 124, 154, 186, 220, 255];
+export const STEPS = [0, 11, 20, 32, 48, 70, 96, 124, 154, 186, 220, 255];
 
 // For each place in the pattern and each brightness, how much to scale the color by to land on a step.
 const SCALE = new Float32Array(16 * 256);

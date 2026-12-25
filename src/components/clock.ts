@@ -84,13 +84,18 @@ function turnTo(side: Theme) {
     turning = { from, by, start: performance.now() };
     setOff(from, restingHour(), by, turning.start, TURN);
     // The words change colour as the sky behind them does: at sunrise, at sunset, and when the last light goes
+    const began = theme();
+    let going = false;
     const follow = () => {
       const { hour, turning: more } = moment();
       if (!more) {
         turning = null;
         return wear(side);
       }
-      wear(hour > 6.3 && hour < 17.7 ? "morning" : hour >= 17.7 && hour < 19.4 ? "evening" : "night");
+      const light = hour > 6.3 && hour < 17.7 ? "morning" : hour >= 17.7 && hour < 19.4 ? "evening" : "night";
+      // Early in a part of the day the light still belongs to the one before. Don't go back to it.
+      going ||= light === began || light === NEXT[began];
+      if (going) wear(light);
       frame = requestAnimationFrame(follow);
     };
     frame = requestAnimationFrame(follow);

@@ -64,22 +64,24 @@ function scatter(count: number, near: number, far: number, seed = 91) {
   }));
 }
 const BANNER_STARS = scatter(1500, 205, 455);
-const PAGE_STARS = scatter(1300, 0, 1);
+export const PAGE_STARS = scatter(1300, 0, 1);
 
 /** Moves time from one hour to a later one, lingering over dawn and dusk. `t` runs from 0 to 1. */
 export function travel(from: number, by: number, t: number) {
   const pace = (h: number) => ((h %= 24), (h > 4.7 && h < 8.2) || (h > 16.6 && h < 20.2) ? 3 : 1);
   const step = by / 240;
-  let whole = 0;
-  for (let i = 0; i < 240; i++) whole += pace(from + (i + 0.5) * step);
-  let left = t * whole;
+  if (from !== trip.from || by !== trip.by) {
+    trip = { from, by, costs: Array.from({ length: 240 }, (_, i) => pace(from + (i + 0.5) * step)) };
+  }
+  let left = t * trip.costs.reduce((a, b) => a + b);
   for (let i = 0; i < 240; i++) {
-    const cost = pace(from + (i + 0.5) * step);
+    const cost = trip.costs[i];
     if (left <= cost) return from + (i + left / cost) * step;
     left -= cost;
   }
   return from + by;
 }
+let trip = { from: 0, by: 0, costs: [] as number[] }; // worked out once per turn
 
 /** The banner's sky. Bodies are given in its own units. `trail` is how many hours the stars smear while time is racing. */
 export function paintSky(ctx: CanvasRenderingContext2D, w: number, h: number, hour: number, look: Look, trail: number, up: Body[]) {
@@ -103,10 +105,12 @@ export function paintPageSky(ctx: CanvasRenderingContext2D, w: number, h: number
   ctx.globalAlpha = 1;
 }
 
+export const middle = (look: Look) => mixAll(look.top, look.low, 0.3);
+
 function paintAir(ctx: CanvasRenderingContext2D, w: number, h: number, look: Look, horizon: number) {
   const sky = ctx.createLinearGradient(0, 0, 0, horizon);
   sky.addColorStop(0, css(look.top));
-  sky.addColorStop(0.45, css(mixAll(look.top, look.low, 0.3)));
+  sky.addColorStop(0.45, css(middle(look)));
   sky.addColorStop(1, css(look.low));
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, w, h);
@@ -143,7 +147,7 @@ function paintStars(ctx: CanvasRenderingContext2D, w: number, horizon: number, s
   }
 }
 
-const glare = ({ sun, low }: Body): RGB => (sun ? [255, mix(244, 196, low), mix(222, 132, low)] : [222, 230, 246]);
+export const glare = ({ sun, low }: Body): RGB => (sun ? [255, mix(244, 196, low), mix(222, 132, low)] : [222, 230, 246]);
 
 function paintHalo(ctx: CanvasRenderingContext2D, body: Body) {
   const { x, y, r, sun } = body;

@@ -4,8 +4,8 @@
  * to take its place. From morning to evening it's the same sun, so it stays in the picture and drifts down. Both the banner and the page draw them from here, so they're always the same thing in one place.
  */
 
-/** Where the banner's picture is on screen: its top left corner, and how many screen pixels one of its units takes. */
-export type Stage = { x: number; y: number; scale: number };
+/** Where the banner's picture is on screen: its top left corner, and how many screen pixels one of its units takes. And the screen itself. */
+export type Stage = { x: number; y: number; scale: number; w: number; h: number };
 /**
  * Positions are in screen pixels. `low` runs from 0 high in the sky to 1 at the horizon. `lifted` is how far it has come
  * out in front of the picture: 0 is painted into it, 1 is all the way out.
@@ -21,20 +21,18 @@ const ENTRY: Spot = { inBanner: false, x: 0.1, y: 1.1 };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const smooth = (t: number) => { const u = Math.min(1, Math.max(0, t)); return u * u * u * (u * (6 * u - 15) + 10); };
 
-let stage: () => Stage = () => ({ x: 0, y: 0, scale: 1 });
-export const setStage = (find: () => Stage) => { stage = find; found = -1; };
-
-// Measuring the page is slow while it's changing, so it's done once a frame
-let found: unknown = -1;
-let spot = stage();
-export const findStage = () => {
-  const frame = document.timeline.currentTime;
-  if (frame !== found) {
-    found = frame;
-    spot = stage();
-  }
-  return spot;
+let stage: () => Stage = () => ({ x: 0, y: 0, scale: 1, w: 1, h: 1 });
+export const setStage = (find: () => Stage) => {
+  stage = find;
+  lost();
+  window.addEventListener("scroll", lost, { passive: true });
+  window.addEventListener("resize", lost);
 };
+
+// Measuring the page is slow while its colours are changing, so it's only done again when the banner may have moved
+let spot: Stage | null = null;
+const lost = () => { spot = null; };
+export const findStage = () => (spot ??= stage());
 
 /** The one body in the banner's sky at an hour. It keeps to the gap between the knight and the trees, which phones show too. */
 function atRest(hour: number) {
@@ -47,15 +45,13 @@ let tracks: Track[] = [];
 
 const place = (spot: Spot, on: Stage) => spot.inBanner
   ? { x: on.x + spot.x * on.scale, y: on.y + spot.y * on.scale }
-  : { x: spot.x * window.innerWidth, y: spot.y * window.innerHeight };
+  : { x: spot.x * on.w, y: spot.y * on.h };
 
 function follow(track: Track, now: number, on: Stage): Body | null {
   const u = (now - track.start) / track.time;
   if (u < 0 || u >= 1) return null;
   const a = place(track.from, on);
   const b = place(track.to, on);
-  const w = window.innerWidth;
-  const h = window.innerHeight;
   const over = 100 * on.scale; // it arcs up and over the trees and the knight
   const e = track.leaving ? u ** 1.7 : 1 - (1 - u) ** 1.7; // gathers speed as it goes, or slows into place
   const page = track.leaving ? b : a;
@@ -71,7 +67,7 @@ function follow(track: Track, now: number, on: Stage): Body | null {
   const at = (k: "x" | "y") => (1 - e) ** 3 * a[k] + 3 * e * (1 - e) ** 2 * c[k] + 3 * e * e * (1 - e) * d[k] + e ** 3 * b[k];
   const rise = track.from.inBanner ? smooth(u / 0.2) : 1;
   const settle = track.to.inBanner ? 1 - smooth((u - 0.86) / 0.14) : 1;
-  const full = 17 + Math.min(w, h) * 0.014;
+  const full = 17 + Math.min(on.w, on.h) * 0.014;
   return { sun: track.sun, x: at("x"), y: at("y"), r: mix((track.sun ? 9.5 : 8) * on.scale, full, size), low: mix(...track.low, e), size, lifted: Math.min(rise, settle) };
 }
 
@@ -94,7 +90,7 @@ export function setOff(from: number, to: number, by: number, now: number, time: 
     }
     // Pressed again before it had settled: it turns round from wherever it is
     const body = follow(track, now, on);
-    if (body) leave(body.sun, { inBanner: false, x: body.x / window.innerWidth, y: body.y / window.innerHeight }, body.low, body.size);
+    if (body) leave(body.sun, { inBanner: false, x: body.x / on.w, y: body.y / on.h }, body.low, body.size);
   }
   tracks.push({ sun: next.sun, from: ENTRY, to: { inBanner: true, x: next.x, y: next.y }, low: [1, next.low], size: 0, leaving: false, start: now + time * 0.42, time: time * 0.58 });
 }

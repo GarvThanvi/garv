@@ -77,7 +77,7 @@ export function Embers() {
       if (!w || !h || (w === width && h === height)) return;
       width = w;
       height = h;
-      const ratio = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (w * h)));
+      const ratio = Math.min(touch ? 1 : 2, window.devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (w * h)));
       canvas.width = w * ratio;
       canvas.height = h * ratio;
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);

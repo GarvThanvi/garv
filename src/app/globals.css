@@ -95,6 +95,11 @@
 @font-face { font-family: "Stand-in"; src: local("Arial"); size-adjust: 101.5%; ascent-override: 99%; descent-override: 29.1%; line-gap-override: 0%; }
 @font-face { font-family: "Stand-in Android"; src: local("Roboto"), local("Roboto-Regular"); size-adjust: 101.5%; ascent-override: 99%; descent-override: 29.1%; line-gap-override: 0%; }
 
+/* Every step of a colour change redraws all the text, so phones take fewer of them while the sky is moving too */
+@media (pointer: coarse) { :root[data-turning] { transition-timing-function: steps(5); } }
+/* The page's colours are already easing over; without this every link would also start a fade of its own */
+:root[data-turning] :is(a, button, summary, dd, svg, summary > *) { transition: none; }
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 html {
@@ -135,7 +140,7 @@ h1, h2, h3, strong, dt { font-weight: 500; }
 
 /* One narrow column */
 main { width: min(100% - 48px, 560px); margin: 0 auto; padding: 56px 0 0; }
-section { margin-top: 80px; }
+section { display: flow-root; margin-top: 80px; } /* contains its margins, so its height is exact (see Sky.tsx) */
 h2 { scroll-margin-top: 48px; margin-bottom: 24px; color: var(--quiet); font-size: 0.875rem; }
 h3 { color: var(--text); font-size: 0.875rem; }
 
@@ -160,13 +165,13 @@ a { padding-block: 4px; color: var(--text); text-decoration: underline 1px var(-
 /* The banner's sky, behind the whole page while the earth turns (see Sky.tsx). Thinner behind the column, to keep it readable. */
 .sky { position: fixed; inset: 0; z-index: -2; width: 100%; height: 100%; height: calc(100lvh + env(safe-area-max-inset-bottom, 0px)); pointer-events: none; opacity: 0; image-rendering: pixelated; -webkit-mask-image: linear-gradient(90deg, #000 calc(50% - 480px), #0009 calc(50% - 300px), #0009 calc(50% + 300px), #000 calc(50% + 480px)); mask-image: linear-gradient(90deg, #000 calc(50% - 480px), #0009 calc(50% - 300px), #0009 calc(50% + 300px), #000 calc(50% + 480px)); }
 /* The sun and moon pass in front of the banner but behind the words */
-.disc { position: fixed; top: 0; left: 0; z-index: 1; pointer-events: none; image-rendering: pixelated; }
-[data-turning] :is(.intro > :not(.banner), main > section, footer) { position: relative; z-index: 2; }
+.disc { position: fixed; top: 0; left: 0; z-index: 1; pointer-events: none; image-rendering: pixelated; opacity: 0; will-change: transform, opacity; }
+:is(.intro > :not(.banner), main > section, footer) { position: relative; z-index: 2; }
 
 /* Intro */
 /* Drawn at 280 x 78 and shown at twice that. Narrow screens crop the sides, not the pixels. */
 .banner { height: 156px; margin-bottom: 32px; border-radius: 10px; overflow: hidden; background: var(--banner); }
-.banner canvas { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 44% 50%; image-rendering: pixelated; cursor: pointer; touch-action: pan-y; user-select: none; opacity: 0; transition: opacity 0.9s ease-out; }
+.banner canvas { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 44% 50%; image-rendering: pixelated; cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; opacity: 0; transition: opacity 0.9s ease-out; }
 .banner canvas[data-ready] { opacity: 1; }
 /* A still of the banner with the fire unlit. It shows at once, and the live one fades in over it. Only the current one is fetched. */
 .banner { background-position: 44% 50%; background-size: cover; image-rendering: pixelated; }
@@ -300,6 +305,7 @@ footer nav { position: absolute; inset: 38% 0 auto; translate: 0 -50%; display: 
 
 /* On phones the dimmed middle covers the whole width, so plain opacity looks the same as the masks and is far cheaper */
 @media (max-width: 600px) {
+  .embers { image-rendering: pixelated; }
   .embers, .sky { -webkit-mask-image: none; mask-image: none; }
   .embers { opacity: 0.467; }
   :root[data-fire="out"] .embers { opacity: 0.056; }

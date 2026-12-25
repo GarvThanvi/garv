@@ -2,7 +2,7 @@
 
 My portfolio: what I've worked on, and how to reach me. Built with Next.js, TypeScript and plain CSS.
 
-![The banner: a knight resting by a campfire in a snowy forest](docs/banner.png)
+![The banner: a knight resting by a campfire in a misty forest](docs/banner.png)
 
 ## What's in it
 
@@ -27,13 +27,16 @@ Then open http://localhost:3000. Use `npm run build` for a production build. No 
 
 | What | Where |
 | --- | --- |
-| Text, jobs, projects, links, what the knight says | `src/data/content.ts` |
+| Jobs, projects, skills, links, what the knight says | `src/data/content.ts` |
+| Intro text | `src/app/page.tsx` |
+| Search description and link preview | `src/app/layout.tsx`, `src/app/opengraph-image.tsx` |
 | Skill icons | `src/data/icons.ts` |
 | Page structure | `src/app/page.tsx` |
 | Colours and layout | `src/app/globals.css` |
 | Resume | `public/Garv_Thanvi_Resume.pdf` (keep the file name) |
 | Morning, evening and night themes | `src/components/clock.ts`, colours in `globals.css` |
-| Banner artwork | `node scripts/render-campfire.mjs` |
+| Banner animation | `src/components/Campfire.tsx` |
+| Banner artwork | the knight in `scripts/campfire-model.mjs`, the trees in `scripts/campfire-assemble.mjs`, then run `node scripts/render-campfire.mjs` |
 | Banner stills shown while the page loads | `src/assets/banner-*.webp`: the banner at 9:30, 18:12 and 23:00 with no sun, moon, stars or fire. Retake them if the artwork changes |
 
 Add `?hour=18.5` to the address to see the page at a different time of day.

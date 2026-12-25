@@ -10,7 +10,6 @@ import { dither } from "./dither";
 import { burn, FLAME_H, FLAME_W } from "./flame";
 import { noise } from "./noise";
 import { bodies, findStage, setStage } from "./orbit";
-import { myTurn } from "./pace";
 import { Speech, speechTime } from "./Speech";
 
 // The artwork is rendered from a 3D model by scripts/render-campfire.mjs. Its five tiles are the far trees,
@@ -115,6 +114,8 @@ export function Campfire() {
     let trail = 0; // hours that went by in the last frame or so
     let wind = 0; // how far the mist has blown; it races along with the clock
     let stepped = 0;
+    let raced = 0;
+    let halfway = false;
     let look = lookAt(hour);
     let visible = true;
     let timer = 0;
@@ -135,7 +136,7 @@ export function Campfire() {
     setStage(() => {
       const box = canvas.getBoundingClientRect();
       const scale = Math.max(box.width / W, box.height / H);
-      return { x: box.left + (box.width - W * scale) * 0.44, y: box.top + (box.height - H * scale) * 0.5, scale };
+      return { x: box.left + (box.width - W * scale) * 0.44, y: box.top + (box.height - H * scale) * 0.5, scale, w: window.innerWidth, h: window.innerHeight };
     });
 
     /** Colors the daylight tiles for the time of day. Only needed when the hour changes. */
@@ -337,10 +338,13 @@ export function Campfire() {
       rest = window.setTimeout(() => { rekindle(); lit = 1; render(); }, 6600);
     };
 
-    const render = () => {
+    const burnAndDrift = () => {
       burn(flameData.data, still.matches ? 4 : (tick * FRAME) / 1000, lit);
       flameCtx.putImageData(flameData, 0, 0);
       if (tick % 2 === 0 || puffs.length) drift();
+    };
+    const render = () => {
+      burnAndDrift();
       paint();
     };
     /** Time racing by: the sun or moon goes down, the stars wheel past, and the light follows. */
@@ -351,15 +355,23 @@ export function Campfire() {
     };
     const loop = (now: number) => {
       if (turning) {
-        // Full speed while the sky moves; the fire and mist keep their own pace
+        // Fast while the sky moves; the fire and mist keep their own pace
         frame = requestAnimationFrame(loop);
-        if (!myTurn(now, 1)) return;
-        race();
-        if (now - stepped >= FRAME - 8) {
-          stepped = now;
-          step();
-          render();
-        } else paint();
+        // Thirty pictures a second is plenty here. The work is split over two frames, so neither runs late.
+        if (!halfway) {
+          if (now - raced < 29) return;
+          raced = now;
+          halfway = true;
+          race();
+        } else {
+          halfway = false;
+          if (now - stepped >= FRAME - 8) {
+            stepped = now;
+            step();
+            burnAndDrift();
+          }
+          paint();
+        }
         return;
       }
       step();
