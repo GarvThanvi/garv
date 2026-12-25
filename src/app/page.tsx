@@ -1,6 +1,6 @@
 import { Campfire } from "@/components/Campfire";
-import Image from "next/image";
-import { Fragment } from "react";
+import { getImageProps } from "next/image";
+import { type CSSProperties, Fragment } from "react";
 import { CopyEmail } from "@/components/CopyEmail";
 import { Dock } from "@/components/Dock";
 import { Embers } from "@/components/Embers";
@@ -8,23 +8,34 @@ import { GitHubGraph } from "@/components/GitHubGraph";
 import { Reveal } from "@/components/Reveal";
 import { rise } from "@/components/rise";
 import { gmailTo } from "@/components/gmail";
+import { Sky } from "@/components/Sky";
+import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { Wordmark } from "@/components/Wordmark";
-import { earlier, education, profile, projects, qrata, skills, summary } from "@/data/content";
+import { icons } from "@/data/icons";
+import { education, jobs, profile, projects, skills } from "@/data/content";
 
 export default function Home() {
   return (
     <>
       <Embers />
+      <Sky />
       <Reveal />
       <main>
         <header className="intro">
           <Campfire />
-          <h1>
-            {profile.name.split(" ").map((word, i) => <Fragment key={word}><span {...rise(i)}>{word}</span> </Fragment>)}
-          </h1>
-          <p className="who" {...rise(1)}>Software Developer at Qrata, Mumbai</p>
-          {summary.map((text, i) => <p key={text} {...rise(2 + i)}>{text}</p>)}
-          <p className="reach" {...rise(4)}>
+          <div className="title">
+            <h1>
+              {profile.name.split(" ").map((word, i) => <Fragment key={word}><span {...rise(i)}>{word}</span> </Fragment>)}
+            </h1>
+            <ThemeSwitch />
+          </div>
+          <p {...rise(1)}>
+            I&apos;m a software developer at Qrata in Mumbai, working on backend systems and AI agents. You can read more in <a href="#work">my experience</a>.
+          </p>
+          <p {...rise(2)}>
+            I also like reading, and you can find me live streaming projects and reviewing books on <a href={profile.youtube} target="_blank" rel="noreferrer">YouTube</a>.
+          </p>
+          <p className="reach" {...rise(3)}>
             <a href={gmailTo(profile.email)} target="_blank" rel="noreferrer">{profile.email}</a>
             <CopyEmail email={profile.email} />
             <a className="resume" href={profile.resume} target="_blank">Resume</a>
@@ -33,45 +44,31 @@ export default function Home() {
 
         <GitHubGraph />
 
-        <section aria-labelledby="work">
-          <div data-reveal="">
-            <h2 id="work" {...rise(0)}>Work</h2>
-            <div className="job" {...rise(1)}>
-              <h3>Qrata</h3>
-              <p className="when">Jan 2026 – Present</p>
-              <p className="role">Software Developer</p>
-            </div>
-            <div className="rows">
-              {qrata.map((w, i) => (
-                <details key={w.title} {...rise(2 + i)}>
-                  <summary>
-                    <span className="name">{w.title}</span>
-                    {w.result && (
-                      <span className="result">
-                        {w.result.from && (
-                          <>{w.result.from} <span aria-hidden="true">→</span><span className="sr-only">to</span> </>
-                        )}
-                        <strong>{w.result.to}</strong> {w.result.label}
-                      </span>
-                    )}
-                  </summary>
-                  <p>{w.body}</p>
-                  {w.stack && <p className="stack">{w.stack}</p>}
-                </details>
-              ))}
-            </div>
+        <section aria-labelledby="work" data-reveal="">
+          <h2 id="work" {...rise(0)}>Work</h2>
+          <div className="rows">
+            {jobs.map((job, i) => (
+              <details key={job.company} open={i === 0} {...rise(1 + i)}>
+                <summary>
+                  <h3>{job.company}</h3>
+                  <span className="when">{job.dates}</span>
+                  <span className="role">{job.role}</span>
+                </summary>
+                <ul>
+                  {job.points.map((point) => (
+                    <li key={point}>
+                      {point.split("**").map((part, k) => {
+                        if (k % 2 === 0) return part;
+                        if (part === job.link?.label) return <a key={k} href={job.link.href} target="_blank" rel="noreferrer">{part}</a>;
+                        return <strong key={k}>{part}</strong>;
+                      })}
+                    </li>
+                  ))}
+                </ul>
+                <p className="stack">{job.stack}</p>
+              </details>
+            ))}
           </div>
-          {earlier.map((job) => (
-            <div className="job" key={job.company} data-reveal="">
-              <h3 {...rise(0)}>{job.company}</h3>
-              <p className="when" {...rise(0)}>{job.dates}</p>
-              <p className="role" {...rise(1)}>{job.role}</p>
-              {job.points.map((point, i) => <p className="point" key={point} {...rise(2 + i)}>{point}</p>)}
-              {job.link && (
-                <p className="links" {...rise(4)}><a href={job.link.href} target="_blank" rel="noreferrer">{job.link.label}</a></p>
-              )}
-            </div>
-          ))}
         </section>
 
         <section aria-labelledby="projects" data-reveal="">
@@ -87,7 +84,9 @@ export default function Home() {
                 <p className="point">{p.body}</p>
                 <p className="stack">{p.stack}</p>
                 <div className="shot">
-                  <Image src={p.image} alt={p.alt} sizes="(min-width: 3800px) 1040px, (min-width: 3000px) 780px, (min-width: 1260px) min(520px, 50vw - 344px), 400px" />
+                  {/* A plain image, so the page needs no script for it */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img {...getImageProps({ src: p.image, alt: p.alt, sizes: "(min-width: 3800px) 1040px, (min-width: 3000px) 780px, (min-width: 1260px) min(520px, 50vw - 344px), 400px" }).props} alt={p.alt} />
                 </div>
               </article>
             ))}
@@ -98,7 +97,15 @@ export default function Home() {
           <h2 id="skills" {...rise(0)}>Skills</h2>
           <dl>
             {skills.map((s, i) => (
-              <div key={s.area} {...rise(1 + i)}><dt>{s.area}</dt><dd>{s.items}</dd></div>
+              <div key={s.area} {...rise(1 + i)}>
+                <dt>{s.area}</dt>
+                {s.items.map((name) => (
+                  <dd key={name} style={{ "--brand": icons[name]?.color } as CSSProperties}>
+                    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d={icons[name]?.path} /></svg>
+                    {name}
+                  </dd>
+                ))}
+              </div>
             ))}
           </dl>
         </section>

@@ -1,8 +1,14 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { onTheme, theme } from "./clock";
 
-const COLORS = ["#ffc46b", "#ef8a3c", "#a94c2a"]; // cooling as they climb
+// Cooling as they climb. In the light they burn darker than the page, and end as ash.
+const COLORS = {
+  morning: ["#e2701f", "#c9622f", "#8f8a86"],
+  evening: ["#ffc987", "#ff8a4c", "#c24a4a"],
+  night: ["#ffc46b", "#ef8a3c", "#a94c2a"],
+};
 const MAX_PIXELS = 5_000_000; // caps canvas resolution on very large displays
 
 /** A fixed random number, 0 to 1, for each seed. */
@@ -28,6 +34,7 @@ export function Embers() {
     let frame = 0;
     let timer = 0;
     let last = 0;
+    let colors = COLORS[theme()];
     let time = 20; // start with sparks already in the air
     const pointer = { x: -9999, y: -9999 };
 
@@ -41,7 +48,7 @@ export function Embers() {
         const dx = x - pointer.x;
         x += Math.sign(dx) * Math.exp(-(dx * dx + (y - pointer.y) ** 2) / 9000) * 26;
         const size = random(i + 0.9) > 0.75 ? 3 : 2;
-        ctx.fillStyle = COLORS[life < 0.35 ? 0 : life < 0.7 ? 1 : 2];
+        ctx.fillStyle = colors[life < 0.35 ? 0 : life < 0.7 ? 1 : 2];
         ctx.globalAlpha = Math.sin(Math.min(1, life * 1.08) * Math.PI) * (0.6 + 0.4 * Math.sin(time * 3 + i * 5) ** 2);
         ctx.fillRect(x, y, size, size);
       }
@@ -64,15 +71,15 @@ export function Embers() {
       frame = requestAnimationFrame(loop);
     };
     const resize = () => {
-      const { innerWidth: w, innerHeight: h } = window;
-      // Mobile browsers change the height while scrolling; keep the sparks steady then.
-      if (w === width && Math.abs(h - height) < 120) return;
+      // The stylesheet makes the canvas as tall as the screen gets once a phone's address bar has slid away,
+      // so it always reaches the bottom, and the sparks hold steady while the bar moves.
+      const { clientWidth: w, clientHeight: h } = canvas;
+      if (!w || !h || (w === width && h === height)) return;
       width = w;
       height = h;
       const ratio = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (w * h)));
       canvas.width = w * ratio;
       canvas.height = h * ratio;
-      canvas.style.height = `${h}px`;
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       draw();
     };
@@ -82,14 +89,21 @@ export function Embers() {
       pointer.y = e.clientY;
     };
 
+    const recolor = () => {
+      colors = COLORS[theme()];
+      draw();
+    };
+
     resize();
     start();
+    const unTheme = onTheme(recolor);
     window.addEventListener("resize", resize);
     if (!touch) window.addEventListener("pointermove", move, { passive: true });
     document.addEventListener("visibilitychange", start);
     still.addEventListener("change", start);
     return () => {
       stop();
+      unTheme();
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", move);
       document.removeEventListener("visibilitychange", start);

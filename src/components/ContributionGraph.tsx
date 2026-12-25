@@ -1,7 +1,7 @@
 "use client";
 
-import { TextMorph } from "torph/react";
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import { Morph } from "./Morph";
 
 type Props = {
   start: string; // first day, as YYYY-MM-DD
@@ -98,8 +98,8 @@ export function ContributionGraph({ start, counts, levels, cell, step }: Props) 
           style={{ transform: `translate(${spot.x}px, ${spot.y - 8}px) translate(${(-100 * Math.floor(day / 7)) / Math.floor(last / 7)}%, -100%)` }}
         >
           <div className="tip-body" style={{ transformOrigin: `${(100 * Math.floor(day / 7)) / Math.floor(last / 7)}% 100%` }}>
-            <TextMorph as="strong" duration={260} disabled={!spot.moves}>{amount}</TextMorph>
-            <TextMorph duration={260} disabled={!spot.moves}>{date}</TextMorph>
+            <Morph as="strong" duration={260} disabled={!spot.moves}>{amount}</Morph>
+            <Morph duration={260} disabled={!spot.moves}>{date}</Morph>
           </div>
         </div>
       )}

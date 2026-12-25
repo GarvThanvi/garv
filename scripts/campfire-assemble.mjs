@@ -94,7 +94,8 @@ export async function finish(front, W, H, [mode, previewPath]) {
   const out = fileURLToPath(new URL("../src/assets/", import.meta.url));
   await mkdir(out, { recursive: true });
   const sheet = sharp(Buffer.concat(tiles), { raw: { width: W, height: H * 5, channels: 4 } });
-  const info = await sheet.clone().webp({ quality: 88, alphaQuality: 100, effort: 6, smartSubsample: true }).toFile(out + "campfire.webp");
+  // The banner is painted at half size, so that's all it needs to download
+  const info = await sheet.clone().resize(W / 2, (H * 5) / 2, { kernel: "linear" }).webp({ quality: 90, alphaQuality: 100, effort: 6, smartSubsample: true }).toFile(out + "campfire.webp");
   console.log("campfire.webp", Math.round(info.size / 1024), "KB");
   if (mode === "preview") await sheet.png().toFile(previewPath);
 }

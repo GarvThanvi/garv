@@ -1,7 +1,7 @@
 "use client";
 
-import { TextMorph } from "torph/react";
 import { gmailTo } from "./gmail";
+import { Morph } from "./Morph";
 import { useEffect, useState } from "react";
 
 export function CopyEmail({ email }: { email: string }) {
@@ -25,7 +25,7 @@ export function CopyEmail({ email }: { email: string }) {
 
   return (
     <button type="button" className="copy" onClick={copy}>
-      <TextMorph duration={260}>{copied ? "Copied" : "Copy"}</TextMorph>
+      <Morph duration={260}>{copied ? "Copied" : "Copy"}</Morph>
       <span className="sr-only"> email address</span>
       <span className="sr-only" role="status">{copied ? "Email address copied" : ""}</span>
     </button>

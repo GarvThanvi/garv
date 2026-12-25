@@ -1,12 +1,17 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
 import sheet from "@/assets/campfire.webp";
-import { currentHour, lookAt, paintSky } from "./daylight";
+import { knight } from "@/data/content";
+import { moment, onTurn } from "./clock";
+import { lookAt, paintSky } from "./daylight";
 import { dither } from "./dither";
 import { burn, FLAME_H, FLAME_W } from "./flame";
 import { noise } from "./noise";
+import { bodies, findStage, setStage } from "./orbit";
+import { myTurn } from "./pace";
+import { Speech, speechTime } from "./Speech";
 
 // The artwork is rendered from a 3D model by scripts/render-campfire.mjs. Its five tiles are the far trees,
 // near trees and foreground in neutral daylight, then the near trees and foreground lit by the fire alone.
@@ -24,6 +29,13 @@ const OUT_H = H / 2;
 const FOG_W = W / 4;
 const FOG_H = H / 4;
 const FOG_LOOP = FOG_W * 2;
+
+// Tap the knight and he shares a thought.
+const isKnight = (x: number, y: number) => x > 160 && x < 262 && y > 34 && y < 142;
+
+// Three quick taps put the fire out. The knight has something to say about it, then it catches again.
+const isFire = (x: number, y: number) => x > 274 && x < 338 && y > 66 && y < 148;
+const OUT = 100; // frames, about six and a half seconds
 
 /** A strip of mist, twice the banner's width, that wraps around so it can drift forever. */
 function fogStrip(scale: number, seed: number) {
@@ -69,6 +81,7 @@ const SMOKE_LIFE = 130;
 /** Banner: a knight resting beside a campfire. */
 export function Campfire() {
   const ref = useRef<HTMLCanvasElement>(null);
+  const [line, setLine] = useState({ id: 0, text: "" });
   preload(sheet.src, { as: "image" });
 
   useEffect(() => {
@@ -97,7 +110,11 @@ export function Campfire() {
     const smoke: Smoke[] = [];
     const puffs: Puff[] = [];
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let hour = currentHour();
+    let { hour } = moment();
+    let turning = false;
+    let trail = 0; // hours that went by in the last frame or so
+    let wind = 0; // how far the mist has blown; it races along with the clock
+    let stepped = 0;
     let look = lookAt(hour);
     let visible = true;
     let timer = 0;
@@ -106,24 +123,39 @@ export function Campfire() {
     let glow = 1;
     let lit = still.matches ? 1 : 0; // the fire catches as the page loads
 
+    const said = { thoughts: 0, dark: 0 };
+    let quietAt = 0; // when he will have finished speaking
+    let taps = 0;
+    let tapped = 0;
+    let out = 0; // frames until the fire is lit again
+    let rest = 0;
+    let reply = 0;
+
+    // Matches object-fit: cover and object-position in the stylesheet
+    setStage(() => {
+      const box = canvas.getBoundingClientRect();
+      const scale = Math.max(box.width / W, box.height / H);
+      return { x: box.left + (box.width - W * scale) * 0.44, y: box.top + (box.height - H * scale) * 0.5, scale };
+    });
+
     /** Colors the daylight tiles for the time of day. Only needed when the hour changes. */
+    const tinted = (to: CanvasRenderingContext2D, tile: number) => {
+      to.globalCompositeOperation = "source-over";
+      to.clearRect(0, 0, OUT_W, OUT_H);
+      to.drawImage(tiles, 0, -tile * OUT_H);
+      to.globalCompositeOperation = "multiply";
+      to.fillStyle = `rgb(${look.light.map((v) => Math.round(v * 255)).join(" ")})`;
+      to.fillRect(0, 0, OUT_W, OUT_H);
+      to.globalCompositeOperation = "destination-in"; // the fill covered the gaps too
+      to.drawImage(tiles, 0, -tile * OUT_H);
+      to.globalCompositeOperation = "source-over";
+    };
     const relight = () => {
-      const tint = `rgb(${look.light.map((v) => Math.round(v * 255)).join(" ")})`;
-      const tinted = (to: CanvasRenderingContext2D, tile: number) => {
-        to.globalCompositeOperation = "source-over";
-        to.clearRect(0, 0, OUT_W, OUT_H);
-        to.drawImage(tiles, 0, -tile * OUT_H);
-        to.globalCompositeOperation = "multiply";
-        to.fillStyle = tint;
-        to.fillRect(0, 0, OUT_W, OUT_H);
-        to.globalCompositeOperation = "destination-in"; // the fill covered the gaps too
-        to.drawImage(tiles, 0, -tile * OUT_H);
-        to.globalCompositeOperation = "source-over";
-      };
       tinted(nearCtx, 0);
       backCtx.save();
       backCtx.scale(0.5, 0.5);
-      paintSky(backCtx, W, H, hour, look);
+      const { x, y, scale } = findStage();
+      paintSky(backCtx, W, H, hour, look, trail, bodies(hour).map((b) => ({ ...b, x: (b.x - x) / scale, y: (b.y - y) / scale, r: b.r / scale })));
       backCtx.restore();
       backCtx.drawImage(near, 0, 0);
       tinted(nearCtx, 1);
@@ -134,7 +166,7 @@ export function Campfire() {
     const drift = () => {
       const [r, g, b] = look.mist;
       const warmth = lit * look.fire * glow;
-      const slide = [tick * 0.055, tick * 0.1, tick * 0.16];
+      const slide = [wind * 0.055, wind * 0.1, wind * 0.16];
       for (let y = 0; y < FOG_H; y++) {
         const rows = [
           Math.max(0, 1 - Math.abs(y - 26) / 17) * 1.25,
@@ -216,6 +248,7 @@ export function Campfire() {
       ctx.drawImage(halo, FIRE.x - spread / 2, FIRE.y - 26 - spread / 2, spread, spread);
       ctx.globalCompositeOperation = "source-over";
       ctx.globalAlpha = 1;
+      ctx.globalAlpha = Math.min(1, lit * 4);
       ctx.drawImage(flame, FIRE.x - FLAME_W, FIRE.y + 1 - FLAME_H * 2, FLAME_W * 2, FLAME_H * 2);
       for (const s of sparks) {
         const left = s.life / s.full;
@@ -233,14 +266,16 @@ export function Campfire() {
 
     const step = () => {
       tick++;
-      if (tick % 200 === 0) {
-        const now = currentHour();
+      wind += 1 + trail * 14;
+      if (tick % 200 === 0 && !turning) {
+        const now = moment().hour;
         if (now !== hour) {
           look = lookAt((hour = now));
           relight();
         }
       }
-      lit += (1 - lit) * 0.055;
+      if (out && --out === 0) rekindle();
+      lit += out ? -lit * 0.3 : (1 - lit) * 0.055;
       // Firelight wavers slowly, with quick flutters on top
       const t = (tick * FRAME) / 1000;
       glow = 0.8 + noise(t * 2.1, 5) * 0.2 + noise(t * 7.5, 21) * 0.13;
@@ -257,7 +292,8 @@ export function Campfire() {
         s.y += s.vy;
         if (--s.life <= 0) sparks.splice(i, 1);
       }
-      if (tick % 11 === 0) smoke.push({ x: FIRE.x, y: FIRE.y - 58, age: 0, seed: Math.random() * 50 });
+      const steaming = out > OUT - 26; // the wood hisses as it goes out
+      if (tick % (steaming ? 3 : 11) === 0) smoke.push({ x: FIRE.x + (out ? Math.random() * 16 - 8 : 0), y: FIRE.y - (out ? 12 : 58), age: 0, seed: Math.random() * 50 });
       for (let i = smoke.length - 1; i >= 0; i--) {
         const s = smoke[i];
         s.y -= 0.62;
@@ -266,13 +302,66 @@ export function Campfire() {
       }
     };
 
+    const rekindle = () => {
+      out = 0;
+      delete document.documentElement.dataset.fire;
+    };
+    const speak = (about: keyof typeof knight) => {
+      const text = knight[about][said[about]++ % knight[about].length];
+      quietAt = performance.now() + speechTime(text);
+      setLine((last) => ({ id: last.id + 1, text }));
+    };
+    const muse = () => {
+      if (!out && performance.now() > quietAt) speak("thoughts");
+    };
+    /** Each tap makes the flames duck and spit. The third in a row puts them out. */
+    const smother = () => {
+      if (out) return;
+      const now = performance.now();
+      taps = now - tapped < 1200 ? taps + 1 : 1;
+      tapped = now;
+      lit *= 0.6;
+      for (let i = 0; i < 5 && !still.matches; i++) {
+        const full = 18 + Math.random() * 22;
+        sparks.push({ x: FIRE.x + Math.random() * 20 - 10, y: FIRE.y - 24, vx: Math.random() * 3 - 1.5, vy: -1.6 - Math.random() * 1.4, life: full, full });
+      }
+      if (taps < 3) return;
+      taps = 0;
+      out = OUT;
+      document.documentElement.dataset.fire = "out"; // the embers on the page die down with it
+      setLine((last) => ({ ...last, text: "" }));
+      reply = window.setTimeout(() => speak("dark"), 900);
+      if (!still.matches) return;
+      lit = 0;
+      render();
+      rest = window.setTimeout(() => { rekindle(); lit = 1; render(); }, 6600);
+    };
+
     const render = () => {
       burn(flameData.data, still.matches ? 4 : (tick * FRAME) / 1000, lit);
       flameCtx.putImageData(flameData, 0, 0);
       if (tick % 2 === 0 || puffs.length) drift();
       paint();
     };
-    const loop = () => {
+    /** Time racing by: the sun or moon goes down, the stars wheel past, and the light follows. */
+    const race = () => {
+      ({ hour, trail, turning } = moment());
+      look = lookAt(hour);
+      relight();
+    };
+    const loop = (now: number) => {
+      if (turning) {
+        // Full speed while the sky moves; the fire and mist keep their own pace
+        frame = requestAnimationFrame(loop);
+        if (!myTurn(now, 1)) return;
+        race();
+        if (now - stepped >= FRAME - 8) {
+          stepped = now;
+          step();
+          render();
+        } else paint();
+        return;
+      }
       step();
       render();
       timer = window.setTimeout(() => { frame = requestAnimationFrame(loop); }, FRAME - 8);
@@ -293,16 +382,21 @@ export function Campfire() {
       }
     };
 
+    const turn = () => {
+      ({ hour, trail, turning } = moment());
+      look = lookAt(hour);
+      if (!canvas.dataset.ready) return;
+      relight();
+      start();
+    };
+    const unTurn = onTurn(turn);
+
     // Click to part the mist, or press and drag to sweep it along.
     let held: { x: number; y: number } | null = null;
+    let tap: (() => void) | null = null;
     const locate = (e: PointerEvent) => {
-      const box = canvas.getBoundingClientRect();
-      const scale = Math.max(box.width / W, box.height / H);
-      // Matches object-fit: cover and object-position in the stylesheet. Measured in mist cells.
-      return {
-        x: (e.clientX - box.left - (box.width - W * scale) * 0.44) / scale / 4,
-        y: (e.clientY - box.top - (box.height - H * scale) * 0.5) / scale / 4,
-      };
+      const { x, y, scale } = findStage();
+      return { x: (e.clientX - x) / scale / 4, y: (e.clientY - y) / scale / 4 }; // in mist cells
     };
     const puff = (x: number, y: number, vx: number, vy: number) => {
       if (still.matches) return;
@@ -311,7 +405,8 @@ export function Campfire() {
     };
     const press = (e: PointerEvent) => {
       held = locate(e);
-      puff(held.x, held.y, 0, 0);
+      tap = isKnight(held.x * 4, held.y * 4) ? muse : isFire(held.x * 4, held.y * 4) ? smother : null;
+      if (!tap) puff(held.x, held.y, 0, 0);
     };
     const drag = (e: PointerEvent) => {
       if (!held) return;
@@ -320,10 +415,15 @@ export function Campfire() {
       const dy = to.y - held.y;
       const d = Math.hypot(dx, dy);
       if (d < 6) return;
+      tap = null;
       puff(to.x, to.y, dx / d, dy / d);
       held = to;
     };
-    const release = () => { held = null; };
+    const release = (e: PointerEvent) => {
+      if (held && e.type === "pointerup" && canvas.dataset.ready) tap?.();
+      held = null;
+      tap = null;
+    };
     canvas.addEventListener("pointerdown", press);
     canvas.addEventListener("pointermove", drag);
     window.addEventListener("pointerup", release);
@@ -342,6 +442,7 @@ export function Campfire() {
 
     const watcher = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
+      if (!visible) rekindle(); // nobody is there to see it catch
       start();
     });
     watcher.observe(canvas);
@@ -350,6 +451,10 @@ export function Campfire() {
     return () => {
       gone = true;
       stop();
+      clearTimeout(rest);
+      clearTimeout(reply);
+      rekindle();
+      unTurn();
       watcher.disconnect();
       canvas.removeEventListener("pointerdown", press);
       canvas.removeEventListener("pointermove", drag);
@@ -369,6 +474,8 @@ export function Campfire() {
         role="img"
         aria-label="Pixel art of a knight in armor sitting beside a campfire in a misty forest"
       />
+      {line.text && <Speech key={line.id} text={line.text} onDone={() => setLine((now) => (now.id === line.id ? { ...now, text: "" } : now))} />}
+      <span className="sr-only" role="status">{line.text}</span>
     </div>
   );
 }

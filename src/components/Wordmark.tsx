@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { onTheme } from "./clock";
 import { noise } from "./noise";
 
 const GLYPHS = ".:-=+*x%#@";
-const INK = "#f2f1ec";
 const FRAME = 50; // ms
 
 type Cell = { x: number; y: number; cover: number; grain: number };
@@ -28,6 +28,7 @@ export function Wordmark({ text }: { text: string }) {
     let cols = 0;
     let rows = 0;
     let size = 8; // one cell, in device pixels
+    let near = false; // nothing is worked out until it's about to be seen
     let visible = false;
     let greeted = false;
     let timer = 0;
@@ -88,6 +89,7 @@ export function Wordmark({ text }: { text: string }) {
     };
 
     const build = () => {
+      if (!near) return;
       const { width, height } = canvas.getBoundingClientRect();
       if (!width || !height) return;
       const cell = width < 440 ? 3.6 : width < 700 ? 5 : width / 112;
@@ -103,7 +105,7 @@ export function Wordmark({ text }: { text: string }) {
       s.font = `700 ${size * 1.35}px ui-monospace, Consolas, monospace`;
       s.textAlign = "center";
       s.textBaseline = "middle";
-      s.fillStyle = INK;
+      s.fillStyle = getComputedStyle(canvas).color;
       [...GLYPHS].forEach((g, i) => s.fillText(g, (i + 0.5) * size, 0.5 * size));
 
       // Draw the word at one pixel per cell, stretched so its ink runs from one edge of the column to the other
@@ -167,7 +169,18 @@ export function Wordmark({ text }: { text: string }) {
       start();
     });
     seen.observe(canvas);
-    document.fonts.ready.then(build);
+    const coming = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      near = true;
+      coming.disconnect();
+      document.fonts.ready.then(build);
+    }, { rootMargin: "600px" });
+    coming.observe(canvas);
+    let recolor = 0;
+    const unTheme = onTheme(() => {
+      clearTimeout(recolor);
+      recolor = window.setTimeout(build, 450); // once the page has finished changing colour
+    });
     window.addEventListener("pointermove", move, { passive: true });
     window.addEventListener("pointerdown", press, { passive: true });
     document.documentElement.addEventListener("pointerleave", leave);
@@ -175,8 +188,11 @@ export function Wordmark({ text }: { text: string }) {
     still.addEventListener("change", start);
     return () => {
       stop();
+      unTheme();
+      clearTimeout(recolor);
       sized.disconnect();
       seen.disconnect();
+      coming.disconnect();
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerdown", press);
       document.documentElement.removeEventListener("pointerleave", leave);
