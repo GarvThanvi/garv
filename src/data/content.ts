@@ -109,6 +109,8 @@ export const knight = {
     "Most of courage is not leaving.",
     "I have outlived three kings and all their plans.",
   ],
+  /** After two quick taps on the banner. A third one opens the forest. */
+  leaving: "Once more, and we walk.",
   dark: [
     "I held a bridge nine days. I could not hold one fire.",
     "First the horse. Then the castle. Now the fire.",

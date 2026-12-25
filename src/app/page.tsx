@@ -11,8 +11,10 @@ import { gmailTo } from "@/components/gmail";
 import { Sky } from "@/components/Sky";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { Wordmark } from "@/components/Wordmark";
-import { icons } from "@/data/icons";
+import { icons, logos } from "@/data/icons";
 import { education, jobs, profile, projects, skills } from "@/data/content";
+
+const social = [["GitHub", profile.github], ["LinkedIn", profile.linkedin], ["LeetCode", profile.leetcode], ["YouTube", profile.youtube]] as const;
 
 export default function Home() {
   return (
@@ -35,11 +37,18 @@ export default function Home() {
           <p {...rise(2)}>
             I also like reading, and you can find me live streaming projects and reviewing books on <a href={profile.youtube} target="_blank" rel="noreferrer">YouTube</a>.
           </p>
-          <p className="reach" {...rise(3)}>
+          <div className="reach" {...rise(3)}>
             <a href={gmailTo(profile.email)} target="_blank" rel="noreferrer">{profile.email}</a>
             <CopyEmail email={profile.email} />
+            <span className="social">
+              {social.map(([name, href]) => (
+                <a key={name} href={href} target="_blank" rel="noreferrer" aria-label={name} title={name}>
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d={logos[name]} /></svg>
+                </a>
+              ))}
+            </span>
             <a className="resume" href={profile.resume} target="_blank">Resume</a>
-          </p>
+          </div>
         </header>
 
         <GitHubGraph />

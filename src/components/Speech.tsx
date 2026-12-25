@@ -4,7 +4,7 @@ import { Jacquard_12 } from "next/font/google";
 import { type CSSProperties, useEffect, useState } from "react";
 
 // Blackletter. At 24px its pixels are the same size as the banner's
-const pixel = Jacquard_12({ weight: "400", subsets: ["latin"], preload: false });
+export const pixel = Jacquard_12({ weight: "400", subsets: ["latin"], preload: false });
 
 const PACE = 45; // ms per letter
 const HOLD = 3000; // ms to read it once it's all there

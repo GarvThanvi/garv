@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
 import sheet from "@/assets/campfire.webp";
@@ -79,6 +81,7 @@ const SMOKE_LIFE = 130;
 
 /** Banner: a knight resting beside a campfire. */
 export function Campfire() {
+  const router = useRouter();
   const ref = useRef<HTMLCanvasElement>(null);
   const [line, setLine] = useState({ id: 0, text: "" });
   preload(sheet.src, { as: "image" });
@@ -307,13 +310,36 @@ export function Campfire() {
       out = 0;
       delete document.documentElement.dataset.fire;
     };
-    const speak = (about: keyof typeof knight) => {
+    const speak = (about: "thoughts" | "dark") => {
       const text = knight[about][said[about]++ % knight[about].length];
       quietAt = performance.now() + speechTime(text);
       setLine((last) => ({ id: last.id + 1, text }));
     };
     const muse = () => {
       if (!out && performance.now() > quietAt) speak("thoughts");
+    };
+    /** Three quick taps anywhere but the fire, and you walk into the picture (see World.tsx). */
+    let steps = 0;
+    let steppedIn = 0;
+    const enter = () => {
+      const now = performance.now();
+      steps = now - steppedIn < 800 ? steps + 1 : 1;
+      steppedIn = now;
+      if (steps === 1) {
+        router.prefetch("/world");
+        void import("@/world/game"); // it's large, so it only starts to load once somebody taps
+      } else if (steps === 2) {
+        clearTimeout(reply);
+        quietAt = now + speechTime(knight.leaving);
+        setLine((last) => ({ id: last.id + 1, text: knight.leaving }));
+      } else {
+        steps = 0;
+        document.documentElement.dataset.leaving = "";
+        away = window.setTimeout(() => {
+          setLine((last) => ({ ...last, text: "" })); // or he'd say it again on the way back
+          router.push("/world");
+        }, still.matches ? 0 : 420);
+      }
     };
     /** Each tap makes the flames duck and spit. The third in a row puts them out. */
     const smother = () => {
@@ -406,6 +432,7 @@ export function Campfire() {
     // Click to part the mist, or press and drag to sweep it along.
     let held: { x: number; y: number } | null = null;
     let tap: (() => void) | null = null;
+    let away = 0;
     const locate = (e: PointerEvent) => {
       const { x, y, scale } = findStage();
       return { x: (e.clientX - x) / scale / 4, y: (e.clientY - y) / scale / 4 }; // in mist cells
@@ -417,8 +444,9 @@ export function Campfire() {
     };
     const press = (e: PointerEvent) => {
       held = locate(e);
-      tap = isKnight(held.x * 4, held.y * 4) ? muse : isFire(held.x * 4, held.y * 4) ? smother : null;
-      if (!tap) puff(held.x, held.y, 0, 0);
+      const [x, y] = [held.x * 4, held.y * 4];
+      tap = isFire(x, y) && !out ? smother : isKnight(x, y) ? () => { muse(); enter(); } : enter;
+      if (tap === enter) puff(held.x, held.y, 0, 0);
     };
     const drag = (e: PointerEvent) => {
       if (!held) return;
@@ -465,6 +493,8 @@ export function Campfire() {
       stop();
       clearTimeout(rest);
       clearTimeout(reply);
+      clearTimeout(away);
+      delete document.documentElement.dataset.leaving;
       rekindle();
       unTurn();
       watcher.disconnect();
@@ -475,10 +505,11 @@ export function Campfire() {
       document.removeEventListener("visibilitychange", start);
       still.removeEventListener("change", start);
     };
-  }, []);
+  }, [router]);
 
   return (
     <div className="banner">
+      <Link className="enter" href="/world" prefetch={false}>Walk into the forest</Link>
       <canvas
         ref={ref}
         width={OUT_W}
