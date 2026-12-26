@@ -76,7 +76,7 @@ export function World() {
         <div className="touch"><dt>Look around</dt><dd>Drag on the right</dd></div>
       </dl>
 
-      {view.line.text && <Thought key={view.line.id} text={view.line.text} />}
+      {view.line.text && <Thought key={view.line.id} {...view.line} />}
 
       <div className="foot">
         {view.talk
@@ -96,9 +96,9 @@ export function World() {
   );
 }
 
-/** What the knight says to himself, in the banner's lettering. */
-function Thought({ text }: { text: string }) {
-  return <p className={`thought ${pixel.className}`} role="status" style={{ "--time": `${speechTime(text)}ms` } as CSSProperties}>{text}</p>;
+/** What the knight says to himself, in the banner's lettering, or what somebody calls out to him. */
+function Thought({ text, who }: { text: string; who?: string }) {
+  return <p className={who ? "thought call" : `thought ${pixel.className}`} role="status" style={{ "--time": `${speechTime(text)}ms` } as CSSProperties}>{who && <b>{who}</b>}{text}</p>;
 }
 
 function Talking({ talk, game }: { talk: NonNullable<View["talk"]>; game: React.RefObject<Game | null> }) {

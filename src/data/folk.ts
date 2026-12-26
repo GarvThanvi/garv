@@ -1,16 +1,24 @@
 // Everyone you can talk to in the forest, and everything they say. Edit this file to change a conversation.
 //
-// A conversation is a set of numbered pages. Each page is what they say, then the replies you can pick from.
+// A conversation is a set of named pages. Each page is what they say, then the replies you can pick from.
 // A reply goes `to` another page, or ends the talk if there isn't one. `sets` remembers something for later;
-// `needs` and `unless` show a reply only when something is, or isn't, remembered.
+// `needs` and `unless` show a reply only when something is, or isn't, remembered. `gives` hands over a thing he's carrying.
+//
+// Besides what the replies set, these are remembered as you play:
+//   cap, boot               he's carrying one now          gave 1, gave 2, gave caps   red caps handed to Maren so far
+//   split, split 3, split 7 logs split; clean: a perfect one   caught, bishop, ring    out of the pond
+//   petted cat, dog         they've made friends           candles, rang, nine         the shrine, the bell, nine skips
+//   stone, drawn            he's tried the sword; it came out  night                   it's dark now
 
-export type Reply = { say: string; to?: string; sets?: string; needs?: string; unless?: string };
-export type Page = { says: string; replies: Reply[] };
+export type Known = string | string[]; // all of them, if there are several
+export type Reply = { say: string; to?: string; sets?: string; needs?: Known; unless?: string; gives?: "cap" | "boot" };
+export type Page = { says: string; replies: Reply[]; holds?: "cap" | "bowl" | "ring" | "boot" };
+export type Open = { needs?: Known; unless?: string; once?: true; page: string | string[] };
 export type Folk = {
   name: string;
   pitch: number; // of their voice
-  /** The first one whose `needs` is remembered is where they start. */
-  opens: { needs?: string; page: string }[];
+  /** The first of these that fits is where they start. A list of pages takes turns, so they never greet you the same way twice running. */
+  opens: Open[];
   pages: Record<string, Page>;
 };
 export type Who = "aldric" | "maren" | "tobb" | "wren" | "osric" | "anselm";
@@ -20,7 +28,14 @@ export const folk: Record<Who, Folk> = {
   aldric: {
     name: "Aldric",
     pitch: 150,
-    opens: [{ needs: "sharp", page: "after" }, { needs: "met aldric", page: "again" }, { page: "hello" }],
+    opens: [
+      { needs: ["met aldric", "drawn"], once: true, page: "drawn" },
+      { needs: ["met aldric", "night"], once: true, page: "late" },
+      { needs: "sharp", once: true, page: "after" },
+      { needs: "sharp", page: ["hinge", "busy", "warm", "sign"] },
+      { needs: "met aldric", page: ["again", "again2"] },
+      { page: "hello" },
+    ],
     pages: {
       hello: {
         says: "That's old plate you're wearing. Whose work is it?",
@@ -70,8 +85,32 @@ export const folk: Record<Who, Folk> = {
       castle: { says: "Ha! Now that I believe.", replies: [{ say: "Farewell, Aldric." }] },
       grand: { says: "Then hold a grand funeral and I'll make the nails.", replies: [{ say: "Fair enough." }] },
       stone: { says: "Aye. I put it there. It was the worst sword I ever made and I didn't want it going anywhere. Did you pull it?", replies: [{ say: "I tried.", to: "tried" }, { say: "I'd never.", to: "never" }] },
-      tried: { says: "They all do. One of them wanted to be king of somewhere.", replies: [{ say: "Your secret's safe." }] },
+      tried: { says: "They all do. It'll come out for somebody useful, I expect. It never has yet.", replies: [{ say: "Your secret's safe." }] },
       never: { says: "You've got moss on your gauntlets.", replies: [{ say: "...Farewell, Aldric." }] },
+      again2: { says: "I can still hear that sword from here. It sounds like a spoon.", replies: [{ say: "Fine. Sharpen it.", to: "grind", sets: "sharp" }, { say: "It's a good spoon.", to: "spoon" }] },
+      spoon: { says: "Then go and stir something.", replies: [{ say: "Farewell, Aldric." }] },
+      hinge: { says: "The hinge is done. Watch it swing. Do you hear that?", replies: [{ say: "I don't hear anything.", to: "exactly" }] },
+      exactly: { says: "Exactly.", replies: [{ say: "It's a beautiful hinge." }] },
+      busy: {
+      says: "Mind the sparks. What can I do for you?",
+      replies: [
+      { say: "What is it today?", to: "nails" },
+      { say: "There's a sword stuck in a stone, west of here.", to: "stone", needs: "stone", unless: "drawn" },
+      { say: "Nothing. I like the noise.", to: "noise" },
+      ],
+      },
+      nails: { says: "Nails. A house is mostly nails and stubbornness.", replies: [{ say: "So are most people." }] },
+      noise: { says: "So do I. Don't tell the monk.", replies: [{ say: "I won't." }] },
+      warm: { says: "Stand on this side, by the coals. You look cold, for a man wearing a stove.", replies: [{ say: "That's better.", to: "better" }, { say: "I have a fire of my own." }] },
+      better: { says: "It's free. Don't get used to it.", replies: [{ say: "Too late." }] },
+      sign: { says: "Tobb says I need a sign. I said, who's lost? They can hear me from the bridge.", replies: [{ say: "It's a good sign, that noise." }, { say: "I found you by the smoke.", to: "smoke" }] },
+      smoke: { says: "There you are, then. Two signs.", replies: [{ say: "Farewell, Aldric." }] },
+      late: { says: "Can't sleep either?", replies: [{ say: "Not often.", to: "coals" }, { say: "I followed the light.", to: "coals" }] },
+      coals: { says: "The coals are best at night. You can see what colour they really are. Stay a while, I don't need the talk.", replies: [{ say: "Neither do I." }] },
+      drawn: { says: "Word is you pulled my sword out of that rock.", replies: [{ say: "It came out easily.", to: "easily" }] },
+      easily: { says: "Did it. And where is it now?", replies: [{ say: "I put it back.", to: "back" }] },
+      back: { says: "Good. It suits the rock. ...Did it look all right?", replies: [{ say: "It looked very fine, Aldric.", to: "fine2" }] },
+      fine2: { says: "Hm. Worst sword I ever made.", replies: [{ say: "If you say so." }] },
     },
   },
 
@@ -80,7 +119,18 @@ export const folk: Record<Who, Folk> = {
     name: "Maren",
     pitch: 262,
     opens: [
-      { needs: "gave ring", page: "ringed" }, { needs: "gave caps", page: "fed" }, { needs: "has caps", page: "caps" }, { needs: "asked caps", page: "waiting" }, { needs: "met maren", page: "again" }, { page: "hello" },
+      { needs: ["met maren", "cap", "gave caps"], page: ["extra", "extra2"] },
+      { needs: ["met maren", "cap", "gave 2"], page: "cap3" },
+      { needs: ["met maren", "cap", "gave 1"], page: "cap2" },
+      { needs: ["met maren", "cap"], page: "cap1" },
+      { needs: "gave ring", once: true, page: "ringed" },
+      { needs: ["gave caps", "night"], once: true, page: "late" },
+      { needs: "gave caps", page: ["fed", "fed2", "fed3", "fed4"] },
+      { needs: "gave 2", page: ["left1", "left1b", "left1c"] },
+      { needs: "gave 1", page: ["left2", "left2b", "left2c"] },
+      { needs: "asked caps", page: ["waiting", "waiting2", "waiting3"] },
+      { needs: "met maren", page: ["again", "again2"] },
+      { page: "hello" },
     ],
     pages: {
       hello: {
@@ -99,27 +149,78 @@ export const folk: Record<Who, Folk> = {
       shoulder: { says: "The shield side. It always is. Do you sleep on it?", replies: [{ say: "I don't sleep much.", to: "need" }, { say: "I sleep sitting up.", to: "need" }] },
       neither: { says: "Then it's the other thing. I can't put that in a jar. What helps?", replies: [{ say: "The fire.", to: "need" }, { say: "Walking.", to: "need" }, { say: "Being asked.", to: "asked" }] },
       asked: { says: "Then I'll keep asking.", replies: [{ say: "Can I do something for you?", to: "need" }] },
-      need: { says: "This broth is missing something. Red caps grow near the trees, white spots on top. Would you bring me three?", replies: [{ say: "I'll find them.", to: "thanks", sets: "asked caps" }, { say: "Aren't those poisonous?", to: "poison" }, { say: "Not today.", to: "notnow" }] },
+      need: { says: "This broth is missing something. Red caps grow near the trees, white spots on top. Would you bring me three?", replies: [{ say: "Like this one?", to: "one", needs: "cap", sets: "asked caps", gives: "cap" }, { say: "I'll find them.", to: "thanks", sets: "asked caps" }, { say: "Aren't those poisonous?", to: "poison" }, { say: "Not today.", to: "notnow" }] },
       poison: { says: "To you, yes. I know what to do with them. Three, please.", replies: [{ say: "I'll find them.", to: "thanks", sets: "asked caps" }, { say: "I'll leave it to you.", to: "notnow" }] },
       thanks: { says: "Look by the big trees, not on the paths. And don't lick your gloves.", replies: [{ say: "I wasn't going to." }] },
       notnow: { says: "That's all right. The pot isn't going anywhere.", replies: [{ say: "Farewell." }] },
-      again: { says: "There you are. How is it today?", replies: [{ say: "Better.", to: "need" }, { say: "The same.", to: "need" }, { say: "Whose cat is that?", to: "cat" }, { say: "Is this your ring?", to: "ring", needs: "ring" }] },
+      again: { says: "There you are. How is it today?", replies: [{ say: "Better.", to: "need" }, { say: "The same.", to: "need" }, { say: "Whose cat is that?", to: "cat" }, { say: "Is this your ring?", to: "ring", needs: "ring", unless: "gave ring" }] },
       cat: { says: "Soot? Nobody's. He came with the bench. Did he let you touch him?", replies: [{ say: "He purred.", to: "purred", needs: "petted cat" }, { say: "I didn't dare.", to: "dare" }] },
       purred: { says: "Then you're trusted. He bit the last knight.", replies: [{ say: "I'm honoured." }] },
       dare: { says: "Three kings and a siege, and you're afraid of Soot.", replies: [{ say: "I've seen his eyes." }] },
-      waiting: { says: "Any red caps yet?", replies: [{ say: "Still looking.", to: "hint" }, { say: "Where do they grow?", to: "hint" }, { say: "Is this your ring?", to: "ring", needs: "ring" }] },
+      waiting: { says: "Any red caps yet?", replies: [{ say: "Still looking.", to: "hint" }, { say: "Where do they grow?", to: "hint" }, { say: "Is this your ring?", to: "ring", needs: "ring", unless: "gave ring" }] },
       hint: { says: "One always comes up near the fire. Another by the shrine. There's usually one behind Aldric's. After that, follow your nose.", replies: [{ say: "Back soon." }] },
-      caps: { says: "You found them! Three, and none of them squashed. Will you stay for a bowl?", replies: [{ say: "Gladly.", to: "bowl", sets: "gave caps" }, { say: "Is it safe?", to: "safe", sets: "gave caps" }] },
       safe: { says: "It's safe if I say it's safe. Sit. Eat.", replies: [{ say: "Yes, ma'am.", to: "bowl" }] },
-      bowl: { says: "Well?", replies: [{ say: "It tastes like home.", to: "home" }, { say: "It tastes like a boot.", to: "boot" }] },
+      bowl: { says: "Well?", holds: "bowl", replies: [{ say: "It tastes like home.", to: "home" }, { say: "It tastes like a boot.", to: "boot" }] },
       home: { says: "Good. That's what was missing.", replies: [{ say: "Thank you, Maren." }] },
       boot: { says: "Ha. Honest men get seconds.", replies: [{ say: "Please, no." }] },
-      fed: { says: "You look better fed. What do you need?", replies: [{ say: "Is this your ring?", to: "ring", needs: "ring" }, { say: "Whose cat is that?", to: "cat" }, { say: "Only to say hello.", to: "hi" }] },
+      fed: { says: "You look better fed. What do you need?", replies: [{ say: "Is this your ring?", to: "ring", needs: "ring", unless: "gave ring" }, { say: "Whose cat is that?", to: "cat" }, { say: "Only to say hello.", to: "hi" }] },
       hi: { says: "Hello, then.", replies: [{ say: "Hello." }] },
-      ring: { says: "Oh. Where did you... I dropped that off the dock eleven years ago. My husband laughed so hard he nearly followed it in.", replies: [{ say: "It's yours.", to: "ring2", sets: "gave ring" }, { say: "Osric said you'd want it.", to: "ring2", sets: "gave ring" }] },
+      ring: { holds: "ring", says: "Oh. Where did you... I dropped that off the dock eleven years ago. My husband laughed so hard he nearly followed it in.", replies: [{ say: "It's yours.", to: "ring2", sets: "gave ring" }, { say: "Osric said you'd want it.", to: "ring2", sets: "gave ring" }] },
       ring2: { says: "I don't have anything to give you for this.", replies: [{ say: "You asked about my knee.", to: "ring3" }, { say: "I don't need anything.", to: "ring3" }] },
       ring3: { says: "Come by whenever you like. There'll be a bowl.", replies: [{ say: "I will." }] },
-      ringed: { says: "It still fits. Can you believe that? Come, warm your hands.", replies: [{ say: "I have your red caps.", to: "bowl", sets: "gave caps", needs: "has caps", unless: "gave caps" }, { say: "Only for a moment." }, { say: "Whose cat is that?", to: "cat" }] },
+      ringed: { says: "It still fits. Can you believe that? Come, warm your hands.", replies: [{ say: "Only for a moment." }, { say: "Whose cat is that?", to: "cat" }] },
+      cap1: { holds: "cap", says: "Is that a red cap in your glove, or are you only pleased to see me?", replies: [{ say: "It's for the pot.", to: "one", sets: "asked caps", gives: "cap" }, { say: "I'm holding on to it." }] },
+      one: {
+      says: "Oh, that's a good fat one. Smell that! No, you can't, you've a bucket on. Two more and it's soup.",
+      replies: [
+      { say: "I have another.", to: "two", needs: "cap", gives: "cap" },
+      { say: "Where should I look?", to: "hint" },
+      { say: "Two more, then." },
+      ],
+      },
+      left2: { says: "One's in the pot already. It looks lonely, going round and round.", replies: [{ say: "I'm looking.", to: "slow" }, { say: "Where should I look?", to: "hint" }, { say: "Is this your ring?", to: "ring", needs: "ring", unless: "gave ring" }] },
+      left2b: { says: "Back with empty gloves! Did you at least have a nice walk?", replies: [{ say: "I did, in fact.", to: "walk" }, { say: "Where did you say they grow?", to: "hint" }] },
+      left2c: { says: "Two more. I'd go myself, but then who'd stir?", replies: [{ say: "I could stir.", to: "stir" }, { say: "I'm going, I'm going." }] },
+      slow: { says: "No hurry. Soup is only patience with an onion in it.", replies: [{ say: "I'll remember that." }] },
+      walk: { says: "Good. That's half of what I sent you for.", replies: [{ say: "And the other half?", to: "hint" }, { say: "Thank you, Maren." }] },
+      stir: { says: "In those gloves? You'd stir a hole in it.", replies: [{ say: "Fair." }] },
+      cap2: { holds: "cap", says: "There's a look on you. You've found another.", replies: [{ say: "I have.", to: "two", gives: "cap" }, { say: "How did you know?", to: "knew" }] },
+      knew: { says: "You walked straight past the cat. Hand it over.", replies: [{ say: "Here.", to: "two", gives: "cap" }] },
+      two: {
+      says: "Two. You've an eye for it. My husband used to bring me toadstools, with a perfectly straight face.",
+      replies: [
+      { say: "I have a third.", to: "three", needs: "cap", gives: "cap", sets: "gave caps" },
+      { say: "What was he like?", to: "husband" },
+      { say: "One more, then." },
+      ],
+      },
+      husband: { says: "Loud. Kind. Late for every meal, and then he'd eat two.", replies: [{ say: "I'd have liked him.", to: "liked" }, { say: "I have a third cap.", to: "three", needs: "cap", gives: "cap", sets: "gave caps" }] },
+      liked: { says: "Everyone did. It was very tiring.", replies: [{ say: "I'll find the last one." }] },
+      left1: { says: "One more. I can nearly taste it. It nearly tastes good.", replies: [{ say: "Soon.", to: "slow" }, { say: "Remind me where?", to: "hint" }, { say: "Is this your ring?", to: "ring", needs: "ring", unless: "gave ring" }] },
+      left1b: { says: "The first two have made friends. They're asking after the third.", replies: [{ say: "Tell them I'm on my way." }, { say: "They talk?", to: "talk" }] },
+      left1c: { says: "You've leaves in your plume. You really have been looking.", replies: [{ say: "Under everything.", to: "under" }, { say: "Leave them. They suit me." }] },
+      talk: { says: "Only when it boils.", replies: [{ say: "I'll be quick." }] },
+      under: { says: "Try beside things. They like company, but not too much.", replies: [{ say: "I know the feeling." }] },
+      cap3: { holds: "cap", says: "Don't say anything. Let me look at it first.", replies: [{ say: "The third.", to: "three", gives: "cap", sets: "gave caps" }] },
+      three: { says: "That's the one. Hear how the pot went quiet? Now it's soup. Sit down, you're staying.", replies: [{ say: "Gladly.", to: "bowl" }, { say: "Is it safe?", to: "safe" }] },
+      extra: { holds: "cap", says: "Another? I only asked for three.", replies: [{ say: "It was on my way.", to: "dry", gives: "cap" }, { say: "I'll keep this one." }] },
+      extra2: { holds: "cap", says: "You've got the habit now. This is how it starts.", replies: [{ say: "How what starts?", to: "starts", gives: "cap" }, { say: "It's only one." }] },
+      dry: { says: "Then I'll dry it for the winter. There'll be a day in February you'll be glad of it.", replies: [{ say: "I'll come back for it." }] },
+      starts: { says: "Living somewhere.", replies: [{ say: "...Hm." }] },
+      fed2: { says: "Sit if you're sitting. The pot's always on.", replies: [{ say: "Another bowl, then.", to: "second" }, { say: "I can't stay." }, { say: "Is this your ring?", to: "ring", needs: "ring", unless: "gave ring" }] },
+      second: { holds: "bowl", says: "It's better on the second day. Most things are.", replies: [{ say: "It is better." }, { say: "What's in it, apart from the caps?", to: "secret" }] },
+      secret: { says: "Mostly Tuesday's.", replies: [{ say: "I'm sorry I asked." }] },
+      fed3: { says: "Soot was asking after you. In his way.", replies: [{ say: "What did he say?", to: "soot" }, { say: "Tell him I'm well." }] },
+      soot: { says: "He sat where you sat. That's a long speech, for him.", replies: [{ say: "I'm touched." }] },
+      fed4: { says: "How's the knee? Or was it the shoulder?", replies: [{ say: "I'd forgotten about it.", to: "forgot" }, { say: "Both. But less.", to: "forgot" }] },
+      forgot: { says: "Good. That's how you can tell.", replies: [{ say: "Thank you, Maren." }] },
+      late: { says: "You're up late. So am I. Take a bowl, it'll walk you home.", replies: [{ say: "I'm not far. Just the fire.", to: "seefire" }, { say: "Goodnight, Maren." }] },
+      seefire: { says: "I know. I see it from the window. I like that it's there.", replies: [{ say: "...So do I." }] },
+      again2: { says: "You again. Good. The pot listens, but it never asks me anything.", replies: [{ say: "What needs doing?", to: "need" }, { say: "What's that smell?", to: "need" }, { say: "Whose cat is that?", to: "cat" }, { say: "Is this your ring?", to: "ring", needs: "ring", unless: "gave ring" }] },
+      waiting2: { says: "No caps? Then stand there a minute and keep the wind off.", replies: [{ say: "Like this?", to: "wind" }, { say: "Where do they grow?", to: "hint" }] },
+      wind: { says: "Perfect. You make a very good wall.", replies: [{ say: "I've been told." }] },
+      waiting3: { says: "Red. White spots. You'd think a man who found a war could find a mushroom.", replies: [{ say: "The war was bigger.", to: "bigger" }, { say: "Where do they grow?", to: "hint" }] },
+      bigger: { says: "And did you no good at all in soup.", replies: [{ say: "None." }] },
     },
   },
 
@@ -127,7 +228,17 @@ export const folk: Record<Who, Folk> = {
   tobb: {
     name: "Tobb",
     pitch: 176,
-    opens: [{ needs: "split", page: "split" }, { needs: "met tobb", page: "again" }, { page: "hello" }],
+    opens: [
+      { needs: "split 7", once: true, page: "seven" },
+      { needs: ["hen home", "met tobb"], once: true, page: "soup" },
+      { needs: "clean", once: true, page: "clean" },
+      { needs: "split 3", once: true, page: "three" },
+      { needs: "split", unless: "split 3", once: true, page: "split" },
+      { needs: ["met tobb", "night"], once: true, page: "late" },
+      { needs: "split", page: ["brow", "stack", "axe", "wrenask"] },
+      { needs: "met tobb", page: ["again", "again2"] },
+      { page: "hello" },
+    ],
     pages: {
       hello: {
         says: "Morning! Or whatever it is. Are you any good with an axe?",
@@ -161,6 +272,30 @@ export const folk: Record<Who, Folk> = {
       king: { says: "What did he pay?", replies: [{ say: "He thanked me.", to: "thanked" }] },
       thanked: { says: "...I'll put in some cheese.", replies: [{ say: "Farewell, Tobb." }] },
       orders: { says: "No orders here. Just winter coming. Winter's the only one I answer to.", replies: [{ say: "It's a fair master." }, { say: "I've met worse." }] },
+      again2: { says: "The spare block's getting dusty. I only mention it.", replies: [{ say: "I'll have a go.", to: "tip" }, { say: "How's Wren?", to: "wren" }, { say: "It can wait." }] },
+      tip: { says: "Lift it, hold it, and come down when it feels still. Not before. It's all in the holding.", replies: [{ say: "Lift, hold, down." }] },
+      clean: { says: "Did you hear that one? It fell open like a book. I've been at this twenty years and I get maybe one a day.", replies: [{ say: "It was luck.", to: "luck" }, { say: "I felt it go still.", to: "still" }] },
+      luck: { says: "Then be lucky again, I've forty of them.", replies: [{ say: "Hand me another." }] },
+      still: { says: "That's it. That's the whole job. The rest is carrying.", replies: [{ say: "Farewell, Tobb." }] },
+      three: { says: "Three logs! Take one for your fire. Take two. You've got that look.", replies: [{ say: "What look?", to: "look" }, { say: "Thank you, Tobb." }] },
+      look: { says: "Like a man who's stopped counting something.", replies: [{ say: "...I suppose I have." }] },
+      seven: { says: "Seven! Slow down, you'll put me out of work.", replies: [{ say: "Isn't that what you wanted?", to: "wanted" }, { say: "I'm enjoying it.", to: "enjoy" }] },
+      wanted: { says: "I thought so. Turns out I'd only stand about. Leave me some.", replies: [{ say: "They're all yours." }] },
+      enjoy: { says: "Don't say that near the logs. They'll start growing.", replies: [{ say: "Farewell, Tobb." }] },
+      brow: { says: "Hot work. How do you stand it in all that?", replies: [{ say: "You stop noticing.", to: "notice" }, { say: "I don't. I'm baking.", to: "baking" }] },
+      notice: { says: "That's what my wife says about me.", replies: [{ say: "Is she well?", to: "wife" }, { say: "Ha." }] },
+      wife: { says: "At her sister's till the thaw. That's why my socks don't match. Don't look.", replies: [{ say: "I didn't see a thing." }] },
+      baking: { says: "There's a well by the path. Pour it straight in at the top.", replies: [{ say: "I might." }] },
+      stack: { says: "See that stack? That's November. The bit on the end is a Tuesday.", replies: [{ say: "Which bit's mine?", to: "mine" }, { say: "It's a good November." }] },
+      mine: { says: "The untidy bit. It burns the same.", replies: [{ say: "I'll take that." }] },
+      axe: { says: "This axe was my father's. I've changed the handle twice and the head once.", replies: [{ say: "Then is it still his?", to: "his" }, { say: "It's a good axe." }] },
+      his: { says: "It still sticks when it rains. So, yes.", replies: [{ say: "Hm. Good." }] },
+      wrenask: { says: "She's asked for armour. For the hens.", replies: [{ say: "I know a smith.", to: "smith" }, { say: "It's a dangerous yard.", to: "smith" }] },
+      smith: { says: "Don't you dare.", replies: [{ say: "Farewell, Tobb." }] },
+      soup: { says: "The brown one's back, I hear. I had the onions out and everything.", replies: [{ say: "Tobb.", to: "joking" }, { say: "Wren warned me about you.", to: "joking" }] },
+      joking: { says: "I'm joking! ...I'd grown fond of her as well. Thank you.", replies: [{ say: "My pleasure." }] },
+      late: { says: "Shh. She's meant to be in bed. Look at her.", replies: [{ say: "She's guarding the hens.", to: "guard" }, { say: "I saw nothing." }] },
+      guard: { says: "Then somebody ought to guard her. I'll just do one more log.", replies: [{ say: "Goodnight, Tobb." }] },
     },
   },
 
@@ -168,7 +303,14 @@ export const folk: Record<Who, Folk> = {
   wren: {
     name: "Wren",
     pitch: 420,
-    opens: [{ needs: "hen home", page: "hero" }, { needs: "met wren", page: "again" }, { page: "hello" }],
+    opens: [
+      { needs: "hen home", once: true, page: "hero" },
+      { needs: ["met wren", "dog"], once: true, page: "dog" },
+      { needs: ["met wren", "night"], once: true, page: "late" },
+      { needs: "hen home", page: ["tooth", "law", "sword", "race"] },
+      { needs: "met wren", page: ["again", "again2", "again3"] },
+      { page: "hello" },
+    ],
     pages: {
       hello: {
         says: "Are you a REAL knight?",
@@ -205,6 +347,32 @@ export const folk: Record<Who, Folk> = {
       right: { says: "How many did you have?", replies: [{ say: "None.", to: "none" }] },
       none: { says: "Oh. That's why you're sad.", replies: [{ say: "...That may be it." }] },
       hardlife: { says: "I had to clean the hen house ALONE.", replies: [{ say: "Then you're ready." }] },
+      again2: { says: "I looked behind the shed. I looked IN the shed. She's not a shed hen.", replies: [{ say: "Where does she like to go?", to: "where", sets: "asked hen" }, { say: "I'll keep looking.", sets: "asked hen" }] },
+      again3: { says: "What if she joined a different family?", replies: [{ say: "She'd miss you.", to: "miss" }, { say: "Then I'll go and talk to them.", to: "miss" }] },
+      miss: { says: "Yes. I'm her favourite. Go on, then. Look by the big stones!", replies: [{ say: "At once.", sets: "asked hen" }] },
+      dog: { says: "That's Bracken! He's following you! He doesn't belong to anybody. I asked him.", replies: [{ say: "Then who feeds him?", to: "feeds" }, { say: "He's good company.", to: "company" }] },
+      feeds: { says: "Everybody. He thinks nobody knows.", replies: [{ say: "Clever dog." }] },
+      company: { says: "He brings sticks back. EVERY time. I tried to make him stop and he didn't.", replies: [{ say: "I'll have to try that." }] },
+      late: { says: "I'm not up. I'm guarding.", replies: [{ say: "All quiet?", to: "report" }, { say: "I'll take the next watch.", to: "watch" }] },
+      report: { says: "One owl. I told it to go away and it said WHO, and I said YOU.", replies: [{ say: "Well handled." }] },
+      watch: { says: "You have to stand very still and not fall asleep.", replies: [{ say: "I've had practice." }] },
+      tooth: { says: "Look! My tooth's gone! I lost it in some bread!", replies: [{ say: "I lost one in a siege.", to: "siege" }, { say: "Very fierce.", to: "fierce" }] },
+      siege: { says: "Did you get it back?", replies: [{ say: "No.", to: "noback" }] },
+      noback: { says: "I ate mine.", replies: [{ say: "...Well done." }] },
+      fierce: { says: "I KNOW.", replies: [{ say: "Farewell, Wren." }] },
+      law: { says: "I made a law. No soup on Mondays. Papa has to sign it.", replies: [{ say: "Will he?", to: "sign" }, { say: "A good law." }] },
+      sign: { says: "He can't. It's Tuesday.", replies: [{ say: "Of course." }] },
+      sword: { says: "Can I hold your sword?", replies: [{ say: "When you're taller.", to: "taller" }, { say: "It's heavier than it looks.", to: "taller" }] },
+      taller: { says: "I'm taller than yesterday. Papa cut it into the door.", replies: [{ say: "Then not long now." }] },
+      race: { says: "Are you fast? You don't SOUND fast.", replies: [{ say: "I sound like a kitchen.", to: "kitchen" }, { say: "Faster than a hen.", to: "nobody" }] },
+      kitchen: { says: "You sound like a kitchen falling DOWN STAIRS.", replies: [{ say: "That's fair." }] },
+      nobody: { says: "Nobody's faster than a hen.", replies: [{ say: "I stand corrected." }] },
+      gerald: { says: "That's not Duchess. That's GERALD.", replies: [{ say: "Gerald laid an egg.", to: "egg" }, { say: "My mistake." }] },
+      egg: { says: "Gerald can do what she likes.", replies: [{ say: "Quite right." }] },
+      pepper: { says: "That's Pepper. Put her down, she's thinking.", replies: [{ say: "What about?", to: "thinking" }, { say: "I beg her pardon." }] },
+      thinking: { says: "Corn.", replies: [{ say: "Of course." }] },
+      biscuit: { says: "That's Biscuit. She isn't lost. She's just like that.", replies: [{ say: "I see." }, { say: "So am I.", to: "same" }] },
+      same: { says: "I know. That's why she lets you hold her.", replies: [{ say: "...Thank you, Biscuit." }] },
     },
   },
 
@@ -212,7 +380,19 @@ export const folk: Record<Who, Folk> = {
   osric: {
     name: "Osric",
     pitch: 128,
-    opens: [{ needs: "gave ring", page: "gavering" }, { needs: "ring", page: "ring" }, { needs: "caught", page: "caught" }, { needs: "met osric", page: "again" }, { page: "hello" }],
+    opens: [
+      { needs: ["met osric", "boot"], page: "boot" },
+      { needs: ["met osric", "bishop"], once: true, page: "bishop" },
+      { needs: "gave ring", once: true, page: "gavering" },
+      { needs: "ring", unless: "gave ring", once: true, page: "ring" },
+      { needs: "ring", unless: "gave ring", once: true, page: "ring2" },
+      { needs: ["met osric", "nine"], once: true, page: "nine" },
+      { needs: "caught", once: true, page: "caught" },
+      { needs: ["met osric", "night"], once: true, page: "late" },
+      { needs: "caught", page: ["pike", "sit", "worm", "weather"] },
+      { needs: "met osric", page: ["again", "again2"] },
+      { page: "hello" },
+    ],
     pages: {
       hello: {
         says: "Step softly. The fish can hear armour. Do you fish?",
@@ -243,12 +423,37 @@ export const folk: Record<Who, Folk> = {
       busy: { says: "Ha! They do, don't they.", replies: [{ say: "Farewell, Osric." }] },
       harm: { says: "Well. That's one fish who'd say otherwise.", replies: [{ say: "That helps, oddly." }] },
       hungry: { says: "See Maren, then. She'll fix that. She fixes it whether you ask or not.", replies: [{ say: "I'll pay her a visit." }] },
-      ring: { says: "Let me see that. Silver, with a leaf on it... That's Maren's. She lost it off this very dock.", replies: [{ say: "I'll take it to her.", to: "take" }, { say: "It could buy me a horse.", to: "buy" }] },
+      ring: { holds: "ring", says: "Let me see that. Silver, with a leaf on it... That's Maren's. She lost it off this very dock.", replies: [{ say: "I'll take it to her.", to: "take" }, { say: "It could buy me a horse.", to: "buy" }] },
       take: { says: "She'll say it's nothing. It isn't nothing.", replies: [{ say: "I understand." }] },
       buy: { says: "It could. You wouldn't like the ride.", replies: [{ say: "...I'll take it to her." }] },
       gavering: { says: "I heard her laugh from here. All the way across the water. That was you, wasn't it?", replies: [{ say: "It was the fish, really.", to: "really" }, { say: "It was your brother's rod.", to: "rod" }] },
       really: { says: "I'll thank them for you.", replies: [{ say: "Farewell, Osric." }] },
       rod: { says: "...So it was.", replies: [{ say: "Farewell, my friend." }] },
+      again2: { says: "I had one look at me earlier. We both thought better of it.", replies: [{ say: "How does the rod work?", to: "how" }, { say: "What's the biggest one in there?", to: "biggest", sets: "asked bishop" }, { say: "Wise." }] },
+      ring2: { holds: "ring", says: "Still carrying it? She'll be at her pot. She's always at her pot.", replies: [{ say: "I'm on my way." }, { say: "What do I say to her?", to: "sayit" }] },
+      sayit: { says: "Hold it out. She'll do the rest.", replies: [{ say: "I can do that." }] },
+      pike: { says: "Nothing's stirring. Bishop's down there somewhere, though.", replies: [{ say: "Who's Bishop?", to: "biggest", sets: "asked bishop" }, { say: "I'll leave you both to it." }] },
+      biggest: { says: "An old pike, long as your arm. He was here before the dock. He takes the bait and hands me back the hook.", replies: [{ say: "How would you catch him?", to: "catch" }, { say: "I like him already." }] },
+      catch: { says: "Pull when he rests. When he runs, let him run. Pull then and he'll take the lot.", replies: [{ say: "I'll remember." }] },
+      bishop: { says: "You had him. You had Bishop in your hands, and you let him go.", replies: [{ say: "Who would you talk to?", to: "talk" }, { say: "He gave me a look.", to: "look" }] },
+      talk: { says: "...That's just what I'd have said.", replies: [{ say: "Farewell, Osric." }] },
+      look: { says: "He gives me that one every spring.", replies: [{ say: "He's well, then." }] },
+      boot: { holds: "boot", says: "Where did you get that? That's my left boot! I've been standing on one leg since April.", replies: [{ say: "It was biting.", to: "biting", gives: "boot" }, { say: "Here. It's a bit wet.", to: "wet", gives: "boot" }] },
+      biting: { says: "It always did pinch.", replies: [{ say: "Good to have it home." }] },
+      wet: { says: "So's the other one. Now they match.", replies: [{ say: "Farewell, Osric." }] },
+      nine: { says: "Nine skips. I counted. I never count anything.", replies: [{ say: "My brother did nine once.", to: "brother9" }, { say: "Did it scare the fish?", to: "scare" }] },
+      brother9: { says: "Then that's the pair of you.", replies: [{ say: "...Yes. It is." }] },
+      scare: { says: "Terribly. It was worth it.", replies: [{ say: "Sorry, all the same." }] },
+      sit: { says: "Your end of the dock's still warm.", replies: [{ say: "I'll sit a while." }, { say: "I thought it was your brother's.", to: "his" }] },
+      his: { says: "He'd have moved up.", replies: [{ say: "...Thank you." }] },
+      worm: { says: "I gave this worm the day off. He's been very good.", replies: [{ say: "So what's on the hook?", to: "hook" }, { say: "He's earned it." }] },
+      hook: { says: "Nothing. It's better manners.", replies: [{ say: "And have they noticed?", to: "noticed" }, { say: "I see." }] },
+      noticed: { says: "They come and look at it. We've all relaxed a great deal.", replies: [{ say: "Farewell, Osric." }] },
+      weather: { says: "It'll rain on Thursday.", replies: [{ say: "How can you tell?", to: "tell" }, { say: "I'll rust, then." }] },
+      tell: { says: "It's never been right yet. But I like to be asked.", replies: [{ say: "Thursday. Got it." }] },
+      late: { says: "They bite better in the dark. I don't mind that either.", replies: [{ say: "Aren't you cold?", to: "cold" }, { say: "Look at the moon in it.", to: "moon" }] },
+      cold: { says: "Your fire's in sight. That's most of a fire.", replies: [{ say: "I'll keep it lit." }] },
+      moon: { says: "I've had a line in it for an hour. She won't come up.", replies: [{ say: "Give it time." }] },
     },
   },
 
@@ -256,7 +461,14 @@ export const folk: Record<Who, Folk> = {
   anselm: {
     name: "Brother Anselm",
     pitch: 196,
-    opens: [{ needs: "rang", page: "rang" }, { needs: "met anselm", page: "again" }, { page: "hello" }],
+    opens: [
+      { needs: ["met anselm", "candles"], once: true, page: "candles" },
+      { needs: ["met anselm", "rang"], once: true, page: "rang" },
+      { needs: ["met anselm", "night"], once: true, page: "late" },
+      { needs: ["met anselm", "rang"], page: ["spider", "blot", "vow", "book2"] },
+      { needs: "met anselm", page: ["again", "again2"] },
+      { page: "hello" },
+    ],
     pages: {
       hello: {
         says: "One moment. I'm nearly at the end of the page... There. Do you read, sir?",
@@ -281,13 +493,13 @@ export const folk: Record<Who, Folk> = {
       over: { says: "You sat down, didn't you? I think that's how one ends.", replies: [{ say: "Perhaps.", to: "bell" }] },
       nowhere: { says: "The hardest road there is. You seem to be managing.", replies: [{ say: "The fire helps.", to: "bell" }] },
       know: { says: "I know where the bench is. I've built a whole life on it.", replies: [{ say: "It's a good bench.", to: "bell" }] },
-      bell: { says: "Would you do me a kindness? The bell wants ringing, and my knees want sitting. Just pull the rope.", replies: [{ say: "What's it for?", to: "for" }, { say: "Of course." }] },
+      bell: { says: "Would you do me a kindness? The bell wants ringing, and my knees want sitting. Just pull the rope.", replies: [{ say: "What's it for?", to: "for" }, { say: "I already did.", to: "rang", needs: "rang" }, { say: "Of course.", unless: "rang" }] },
       for: { says: "So that everyone in the wood knows someone is here. That's all it's ever been for.", replies: [{ say: "I'll ring it." }] },
       again: { says: "Ah, you're back. The bell's still quiet, and I'm still sitting.", replies: [{ say: "I'll ring it now." }, { say: "What are you reading?", to: "wins" }, { say: "What do you make of the shrine by the stream?", to: "shrine" }] },
       shrine: { says: "Nobody remembers who it's for. People light the candles anyway. I find that more convincing than most sermons.", replies: [{ say: "So do I." }, { say: "I lit them.", to: "lit", needs: "candles" }] },
-      lit: { says: "Who for?", replies: [{ say: "The ones on the bridge.", to: "bridge" }, { say: "Whoever it is.", to: "whoever" }] },
-      bridge: { says: "...I'll say their names tonight, if you'll tell them to me.", replies: [{ say: "I'll write them down." }] },
-      whoever: { says: "They'll be glad of it.", replies: [{ say: "Goodnight, Brother." }] },
+      lit: { says: "Who for?", replies: [{ say: "Some friends of mine.", to: "friends" }, { say: "Whoever it is.", to: "whoever" }] },
+      friends: { says: "I'll say their names tonight, if you'll tell them to me.", replies: [{ say: "I'll write them down." }] },
+      whoever: { says: "They'll be glad of it.", replies: [{ say: "Farewell, Brother." }] },
       rang: {
         says: "I heard you. Did you see the birds go up? They complain every time.",
         replies: [
@@ -299,6 +511,34 @@ export const folk: Record<Who, Folk> = {
       answer: { says: "Aldric hit his anvil twice. That's him saying good day. You've been introduced.", replies: [{ say: "That's all it takes?", to: "all" }, { say: "Good day to him, then." }] },
       all: { says: "That's all it takes.", replies: [{ say: "Farewell, Brother." }] },
       now: { says: "The same page. You keep being more interesting.", replies: [{ say: "I'll leave you to it." }] },
+      again2: { says: "I have read this line four times. I believe it's about cheese.", replies: [{ say: "Read it to me.", to: "cheese" }, { say: "Shall I ring that bell?", to: "for" }, { say: "I'll let you try again." }] },
+      cheese: { says: "\"And in the evening they were glad of what there was.\" Ah. Not cheese.", replies: [{ say: "It might be cheese." }] },
+      candles: { says: "There's a light at the shrine. I can see it if I lean. All four. That was you?", replies: [{ say: "It looked dark in there.", to: "dark" }, { say: "It was no trouble.", to: "lit" }] },
+      dark: { says: "That's the only reason there is.", replies: [{ say: "Farewell, Brother." }] },
+      spider: { says: "Careful. There's a spider in the letter O. I'm reading around her.", replies: [{ say: "Does it change the story?", to: "story" }, { say: "Good evening to her." }] },
+      story: { says: "Everyone's called Tm and Rbert now. I'm growing used to it.", replies: [{ say: "Poor Rbert." }] },
+      blot: { says: "I spilled ink on the villain. Now I shall never know what he wanted.", replies: [{ say: "They usually want land.", to: "land" }, { say: "Perhaps he's happier.", to: "happier" }] },
+      land: { says: "And where would he put it?", replies: [{ say: "They never say." }] },
+      happier: { says: "I'll write that in the margin.", replies: [{ say: "Farewell, Brother." }] },
+      vow: { says: "I once took a vow of silence. Eleven days.", replies: [{ say: "What broke it?", to: "broke" }, { say: "Was it peaceful?", to: "broke" }] },
+      broke: { says: "A goose.", replies: [{ say: "Say no more." }] },
+      book2: { says: "New book. It's about a knight, but he's very loud. You'd not get on.", replies: [{ say: "What does he do?", to: "loud" }, { say: "Does he have a horse?", to: "ahorse" }] },
+      loud: { says: "Everything, in chapter one. I don't know what they'll do with the rest of him.", replies: [{ say: "He could sit down.", to: "sitdown" }] },
+      sitdown: { says: "That's the book I'd read.", replies: [{ say: "Farewell, Brother." }] },
+      ahorse: { says: "He does. I've stopped before chapter three.", replies: [{ say: "Good man." }] },
+      late: { says: "I ought to go in. But there's just enough lantern for one more page, and then there's always one more page.", replies: [{ say: "I'll not keep you.", to: "keep" }, { say: "Read it slowly.", to: "keep" }] },
+      keep: { says: "Goodnight, sir. Mind the step. There isn't one. I just like to say it.", replies: [{ say: "Goodnight, Brother." }] },
     },
   },
 };
+
+/** Things they call out while you're busy nearby. Each is said once. */
+export const calls = {
+  split: { who: "tobb", say: "There you go! Now you're a woodcutter." },
+  clean: { who: "tobb", say: "Oh, lovely! Clean through!" },
+  dock: { who: "osric", say: "Softly! They can hear you." },
+  bishop: { who: "osric", say: "That's him! That's Bishop!" },
+  nine: { who: "osric", say: "Nine! I counted!" },
+  hens: { who: "wren", say: "Don't chase them! That's MY job!" },
+  sparks: { who: "aldric", say: "Not too close. That plume will catch." },
+} satisfies Record<string, { who: Who; say: string }>;

@@ -112,7 +112,7 @@ export const knight = {
   /** After two quick taps on the banner. A third one opens the forest. */
   leaving: "Once more, and we walk.",
   dark: [
-    "I held a bridge nine days. I could not hold one fire.",
+    "It was a good fire. It will be again.",
     "First the horse. Then the castle. Now the fire.",
     "Leave it. I have been cold since the siege.",
   ],

@@ -153,6 +153,7 @@ export const BLOCK: [number, number] = [3.3, 5];
 export const SPARE: [number, number] = [0.3, 6.6]; // the knight may split wood here
 export const BENCH: [number, number] = [4.1, 3.4];
 export const BELL: [number, number] = [-4.6, 4.2];
+export const ROPE: Spot = [0.25, -0.13, 0.1]; // from the top of the bell
 export const COOP: [number, number] = [-5.3, 3.2];
 export const CAT: Spot = [1.35, 0.48, 2.62];
 
@@ -299,13 +300,14 @@ export const SEATS: [number, number, number][] = [[-2.5, 0, Math.PI / 2], [1.3, 
 export const CANDLES: [number, number][] = [[-0.45, 0.2], [-0.2, 0.13], [0.22, 0.17], [0.46, 0.11]];
 export const SHRINE_TURN = -0.7;
 
-export type Built = { walls: Wall[]; smoke: THREE.Vector3[]; doors: Record<Place, THREE.Vector3>; bell: THREE.Group };
+export type Built = { walls: Wall[]; smoke: THREE.Vector3[]; doors: Record<Place, THREE.Vector3>; bell: THREE.Group; rope: THREE.Object3D };
 
 export function settle(scene: THREE.Object3D, land: Land, paint: Paints, trunks: Trunk[]): Built {
   const walls: Wall[] = [];
   const smoke: THREE.Vector3[] = [];
   const doors = {} as Built["doors"];
   const bell = new THREE.Group();
+  const rope = new THREE.Group();
 
   const raise = (at: Spot, a: number, make: (b: Builder, glow: Builder) => void) => {
     const b = new Builder();
@@ -335,8 +337,11 @@ export function settle(scene: THREE.Object3D, land: Land, paint: Paints, trunks:
       bell.position.set(bx, y + 2.7, bz);
       bell.rotation.y = p.a + 0.35;
       const metal = new Builder().add(new THREE.LatheGeometry([[0.33, -0.55], [0.24, -0.42], [0.2, -0.25], [0.17, -0.05], [0.02, 0]].map(([r, h]) => new THREE.Vector2(r, h)), 14), "#a87c34", { soft: true, shine: 1, top: "#d9ad58" })
-        .add(ball(0.07, 8, 6), "#4d3a20", { at: [0, -0.56, 0] }).add(box(0.02, 1.15, 0.02), "#cbbd94", { at: [0.25, -0.75, 0.1] });
-      bell.add(mesh(metal.build(), paint.folk));
+        .add(ball(0.07, 8, 6), "#4d3a20", { at: [0, -0.56, 0] });
+      const cord = new Builder().add(box(0.024, 1.15, 0.024), "#cbbd94", { at: [0, -0.62, 0] }).add(ball(0.04, 6, 5), "#a2302b", { at: [0, -1.2, 0], size: [1, 1.5, 1] });
+      rope.add(mesh(cord.build(), paint.folk));
+      rope.position.set(...ROPE);
+      bell.add(mesh(metal.build(), paint.folk), rope);
       scene.add(bell);
     }
   }
@@ -417,5 +422,5 @@ export function settle(scene: THREE.Object3D, land: Land, paint: Paints, trunks:
     for (let i = 0; i < 12; i++) b.add(cyl(0.1 + (i % 3) * 0.03, 0.12 + (i % 3) * 0.03, 0.045, 7), i % 2 ? "#8d8a80" : "#a09a8a", { at: [Math.cos(i * 2.4) * 0.07 * Math.sqrt(12 - i), 0.02 + i * 0.03, Math.sin(i * 2.4) * 0.07 * Math.sqrt(12 - i)], turn: [0, i, 0] });
   });
 
-  return { walls, smoke, doors, bell };
+  return { walls, smoke, doors, bell, rope };
 }

@@ -144,6 +144,11 @@ export class Sound {
   pick() { this.tone(520, 0.07, 0.07, "triangle", 0, 860); this.burst(2400, 0.04, 0.06); }
   knock() { for (const w of [0, 0.17, 0.34]) { this.burst(330, 0.07, 0.55, 3, "bandpass", w); this.tone(170, 0.06, 0.18, "sine", w, 120); } }
   scrape() { this.burst(3300, 0.5, 0.16, 5); this.tone(1240, 0.7, 0.028, "triangle", 0.05, 1310); }
+  /** Up a scale, one step for each thing done. */
+  note(i: number) { const f = 523 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19][Math.min(8, i)] / 12); this.tone(f, 0.6, 0.045, "triangle"); this.tone(f * 2, 0.4, 0.014, "sine", 0.02); }
+  spit() { this.burst(5200, 0.35, 0.12, 0.8); }
+  tick() { this.tone(2200, 0.18, 0.03, "triangle", 0, 2600); }
+  gulp() { for (const w of [0, 0.3, 0.6]) this.tone(190, 0.09, 0.09, "sine", w, 320); }
   chime() { this.tone(784, 0.5, 0.05, "triangle"); this.tone(1175, 0.7, 0.045, "triangle", 0.1); }
   /** One soft syllable. Everyone has their own pitch. */
   speak(pitch: number) { this.tone(pitch * (0.92 + Math.random() * 0.2), 0.055, 0.032, "triangle", 0, pitch * (0.85 + Math.random() * 0.2)); }

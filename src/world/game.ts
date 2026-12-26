@@ -1,16 +1,17 @@
 import * as THREE from "three";
 import { nextTheme, moment, turnEarth } from "@/components/clock";
 import { knight as lines } from "@/data/content";
-import { folk, type Page, type Reply, type Who } from "@/data/folk";
+import { calls, folk, type Known, type Page, type Reply, type Who } from "@/data/folk";
 import { Flames, Halos, Motes, Sky, Water } from "./air";
 import { cat as makeCat } from "./beasts";
 import { type Forest, mushroom, plant, type Trunk } from "./flora";
-import { BELL, BENCH, CANDLES, CAT, HEARTH, POT, SEATS, settle, SHRINE_TURN, SPARE, type Built } from "./huts";
-import { box, Builder, ball, clamp, cyl, ease, mesh, mix, paints, type Paints, ring, shared, turnTo } from "./kit";
+import { BELL, BENCH, CANDLES, CAT, HEARTH, POT, ROPE, SEATS, settle, SHRINE_TURN, SPARE, type Built } from "./huts";
+import { Builder, clamp, cyl, ease, mesh, mix, paints, type Paints, shared, smooth, turnTo } from "./kit";
 import { DOCK, EDGE, GLADE, Land, type Place, PLACES, SHORE, SHRINE, toWater, WATER, WELL, yard } from "./land";
 import { Billet, type Bird, Deer, Dog, type Folks, gather, HEN_HOME, loud, type Person, SPOT, type Stage, Tackle, Wings } from "./life";
 import { Lens } from "./lens";
 import { blade, Knight, type Pose, sitting, stride, strideLength } from "./people";
+import { Props, prizes } from "./props";
 import { Sound } from "./sound";
 
 export type Talk = { id: number; who: Who; name: string; text: string; replies: string[] };
@@ -18,17 +19,32 @@ export type View = {
   ready: boolean;
   actions: { key: string; label: string }[];
   talk: Talk | null;
-  line: { id: number; text: string }; // the knight, thinking aloud
+  line: { id: number; text: string; who?: string }; // the knight, thinking aloud, or somebody calling out
   walked: boolean; // he knows how to move
 };
 type Action = { key: string; label: string; run: () => void };
 type Thing = { x: number; z: number; reach: number; label: () => string | null; run: () => void };
-type Deed = { long: number; pose: (t: number) => Pose; rate?: number; marks?: { t: number; run: () => void }[]; done?: () => void };
+type Deed = {
+  long: number; pose: (t: number) => Pose; rate?: number; marks?: { t: number; run: () => void }[]; done?: () => void;
+  where?: (t: number) => [number, number, number]; // where he stands, when it isn't just where he is
+  watch?: true | "front"; // the view comes round to the side, or to face him
+  tap?: { label: () => string; run: () => void }; // something to do in the middle of it
+};
 
 /** What has happened so far. Kept while the page is open, so leaving the forest and coming back doesn't undo it. */
 const memory = new Set<string>();
-let caps = 0;
+const turns = new Map<string, number>(); // how far through each list of greetings they are
+let caps = 0; // in his hand
+let picked = 0;
+let given = 0;
+let boot = false;
 let catches = 0;
+let logs = 0;
+let throws = 0;
+let best = 0;
+
+/** Do all of these for the people here, and the sword comes out. */
+const KINDNESS = ["gave caps", "hen home", "gave ring", "candles", "rang", "split"];
 
 const RADIUS = 0.3;
 const FOV = 48;
@@ -88,9 +104,14 @@ export class Game {
   private chat: { who: Who; page: Page } | null = null;
   private chatId = 0;
   private lineId = 0;
-  private fishing: { t: number; bite: number; state: "cast" | "wait" | "bite" } | null = null;
+  private fishing: { t: number; bite: number; state: "cast" | "wait" | "bite" | "fight"; won: number } | null = null;
   private tackle!: Tackle;
   private spareRod!: THREE.Mesh;
+  private props!: Props;
+  private pile!: THREE.InstancedMesh; // what he has split
+  private nicked = false;
+  private streak = 0;
+  private strokes = 0;
   private prize = new THREE.Group();
   private prizes!: THREE.Mesh[];
   private billet!: Billet;
@@ -168,6 +189,8 @@ export class Game {
     this.stage = { scene: this.scene, land: this.land, paint: this.paint, motes: this.motes, water: this.water, sound: this.sound, walker: this.at, speed: 0, time: 0, dt: 0.016 };
     this.folks = gather(this.stage, [GLADE.x + 2.2, GLADE.z + 1.4], memory.has("hen home"));
     this.dog = new Dog(this.stage);
+    this.dog.friend = memory.has("dog");
+    this.dog.onReturn = () => { this.fetched++; if (this.fetched === 1 || this.fetched % 4 === 0) this.say(["Good. Again?", "He would do this until spring.", "Neither of us is getting any younger."][Math.floor(this.fetched / 4) % 3], 500); };
     this.deer = [new Deer(this.stage, [38, -14], true), new Deer(this.stage, [41, -11], false), new Deer(this.stage, [36, -17], false), new Deer(this.stage, [-44, 32], false)];
     this.wings = new Wings(this.scene, this.land);
     for (const p of Object.values(this.folks.people)) if (p.id !== "wren") this.trunks.push({ x: p.at.x, z: p.at.z, r: 0.3 });
@@ -188,11 +211,15 @@ export class Game {
     this.spareRod.position.set(SPOT.x - 1.6, DOCK.y + 0.06, SPOT.z - 0.28);
     this.spareRod.rotation.y = Math.PI / 2;
     this.scene.add(this.spareRod);
-    this.prizes = this.makePrizes();
+    this.prizes = prizes(this.paint);
+    this.prize.add(...this.prizes);
+    this.scene.add(this.prize);
+    this.props = new Props(this.scene, this.paint);
     this.pebble = mesh(new Builder().add(cyl(0.06, 0.06, 0.025, 7), "#a09a8a").build(), this.paint.still);
     this.pebble.visible = false;
     this.scene.add(this.pebble);
     this.billet = new Billet(this.stage, "wood", ...SPARE, PLACES.wood.a);
+    this.pile = this.stack();
 
     this.stoneSword = mesh(blade(), this.paint.folk);
     this.stoneSword.position.set(GLADE.x, this.land.soil(GLADE.x, GLADE.z) + 1.62, GLADE.z);
@@ -224,13 +251,21 @@ export class Game {
     this.frame = requestAnimationFrame(this.loop);
   }
 
-  private makePrizes() {
-    const fish = new Builder().add(ball(0.09, 8, 6), "#8fa3a0", { size: [0.55, 0.8, 2], top: "#5f7a6d", shine: 1 }).add(box(0.02, 0.13, 0.08), "#5f7a6d", { at: [0, 0, -0.2] });
-    const band = new Builder().add(ring(0.045, 0.012, 12, 5), "#dfe6ef", { shine: 1.5 }).add(box(0.03, 0.02, 0.02), "#b9d6b0", { at: [0, 0.05, 0], shine: 1 });
-    const boot = new Builder().add(cyl(0.075, 0.065, 0.2, 8), "#4a3524", { at: [0, 0.1, 0] }).add(box(0.1, 0.07, 0.22), "#3c2a1c", { at: [0, 0, 0.05] });
-    const all = [fish, band, boot].map((b) => { const m = mesh(b.build(), this.paint.folk); m.visible = false; this.prize.add(m); return m; });
-    this.scene.add(this.prize);
-    return all;
+  /** The logs he has split, heaped beside the block. */
+  private stack() {
+    const half = new Builder().add(cyl(0.12, 0.12, 0.44, 6), "#5d4229", { turn: [Math.PI / 2, 0, 0], size: [1, 1, 1] }).add(cyl(0.1, 0.1, 0.446, 6), "#d0ab74", { turn: [Math.PI / 2, 0, 0] }).build();
+    const pile = new THREE.InstancedMesh(half, this.paint.still, 15);
+    pile.castShadow = pile.receiveShadow = true;
+    const [x, z] = yard("wood", SPARE[0] - 1.25, SPARE[1] + 0.15);
+    pile.position.set(x, this.land.soil(x, z), z);
+    pile.rotation.y = PLACES.wood.a;
+    const m = new THREE.Matrix4();
+    let i = 0;
+    for (let row = 0; row < 5; row++) for (let k = 0; k < 5 - row; k++, i++) pile.setMatrixAt(i, m.makeRotationY(Math.sin(i * 7) * 0.09).setPosition((k - (4 - row) / 2) * 0.225, 0.1 + row * 0.185, Math.sin(i * 3) * 0.03));
+    pile.count = Math.min(15, logs * 2);
+    pile.frustumCulled = false;
+    this.scene.add(pile);
+    return pile;
   }
 
   /** Every flame, and the light it gives. */
@@ -290,36 +325,48 @@ export class Game {
     let sips = 0;
     add(WELL.x, WELL.z, 1.9, () => "Drink from the well", () => {
       this.face(WELL.x, WELL.z);
-      this.perform({ long: 1.8, pose: (t) => (t < 1.3 ? { rx: -1.5, re: -1.75, rz: 0.3, lx: -1.5, le: -1.75, lz: -0.3, nod: -0.3 } : {}), marks: [{ t: 0.4, run: () => this.sound.splash(0.35) }] });
-      this.say(["Cold. It tastes of iron.", "Somewhere down there, a coin catches the light.", "I have drunk from worse helmets."][sips++ % 3], 700);
+      const drinking = (t: number) => smooth(0.85, 1.15, t) * smooth(2.1, 1.85, t);
+      this.props.tip = (t) => drinking(t) * -1.05;
+      this.perform({
+        long: 2.5, watch: true,
+        pose: (t) => (t < 0.7 ? { lean: 0.62, drop: 0.08, rx: -0.75, re: -0.15, lx: -0.5, le: -0.9, nod: 0.2, Rk: 0.3, Lk: 0.2, Rx: -0.2 } : t < 2.1 ? { rx: -1.15, re: -1.85 + drinking(t) * 0.15, rz: 0.22, nod: -0.34 * drinking(t), lean: -0.06 * drinking(t), lx: 0.1, le: -0.5 } : { rx: -0.4, re: -0.5 }),
+        marks: [
+          { t: 0.4, run: () => { this.sound.splash(0.35); this.props.hold("cup"); } },
+          { t: 1.15, run: () => this.sound.gulp() },
+          { t: 1.4, run: () => { const p = this.props.at; for (let i = 0; i < 6; i++) this.motes.add({ x: p.x, y: p.y, z: p.z, vx: (Math.random() - 0.5) * 0.5, vz: (Math.random() - 0.5) * 0.5, size: 0.025, life: 0.8, color: "#cfe2ea", fall: 7 }); } },
+        ],
+      });
+      this.say(["Cold. It tastes of iron.", "Somewhere down there, a coin catches the light.", "I have drunk from worse helmets.", "Most of it went down my neck."][sips++ % 4], 1700);
     });
 
     add(SHRINE.x + Math.sin(SHRINE_TURN) * 1, SHRINE.z + Math.cos(SHRINE_TURN) * 1, 1.4, () => (this.candles.every((c) => c.lit) ? null : "Light a candle"), () => {
-      const c = this.candles.find((k) => !k.lit);
+      const i = this.candles.findIndex((k) => !k.lit);
+      const c = this.candles[i];
       if (!c) return;
-      this.face(SHRINE.x, SHRINE.z);
-      this.perform({ long: 1, pose: () => ({ rx: -1.35, re: -0.35, rz: 0.1, nod: 0.15 }), marks: [{ t: 0.55, run: () => {
+      const at = c.flame.position;
+      this.face(at.x, at.z);
+      this.props.hold("taper");
+      this.perform({ long: 1.35, watch: true, pose: (t) => (t < 1 ? { rx: -1.02, re: -0.3, rz: 0.16, nod: 0.22, lean: 0.2, lx: 0.1, le: -0.4 } : { rx: -0.6, re: -0.9 }), marks: [{ t: 0.7, run: () => {
         this.lightCandle(c);
-        this.sound.pick();
-        if (this.candles.every((k) => k.lit)) { memory.add("candles"); this.sound.chime(); this.say("There. Whoever you were.", 500); }
+        this.sound.note(i * 2);
+        for (let k = 0; k < 7; k++) this.motes.add({ x: at.x, y: at.y + 0.05, z: at.z, vx: (Math.random() - 0.5) * 0.4, vy: 0.4 + Math.random() * 0.6, vz: (Math.random() - 0.5) * 0.4, size: 0.02, life: 0.6 + Math.random() * 0.5, color: "#ffd27a", wander: 2 });
+        if (this.candles.every((k) => k.lit)) { memory.add("candles"); this.after(0.35, () => this.sound.chime()); this.say("There. Whoever you were.", 700); }
       } }] });
     });
 
-    let pulls = 0;
-    add(GLADE.x, GLADE.z, 1.9, () => (memory.has("stone") && pulls > 3 ? null : "Pull the sword"), () => {
-      this.face(GLADE.x, GLADE.z);
-      const heave = (t: number) => (t > 0.5 && t < 1.6 ? 1 : 0);
-      this.perform({
-        long: 2, pose: (t) => ({ rx: -1.15 - heave(t) * 0.15, lx: -1.15 - heave(t) * 0.15, re: -0.4 - heave(t) * 0.45, le: -0.4 - heave(t) * 0.45, rz: 0.4, lz: -0.4, lean: 0.28 - heave(t) * 0.42 + Math.sin(t * 40) * 0.02 * heave(t), Rx: -0.2, Lx: -0.2, Rk: 0.4, Lk: 0.4, drop: 0.07 }),
-        marks: [{ t: 0.55, run: () => { this.sound.scrape(); if (pulls === 1) this.stoneSword.position.y += 0.025; } }],
-        done: () => { memory.add("stone"); this.say(["It doesn't move.", "It moved. No. That was me.", "It can stay. I have one already.", "I am not a king. We both knew that."][Math.min(3, pulls++)]); },
-      });
-    });
+    add(GLADE.x, GLADE.z, 1.9, () => (memory.has("drawn") || (this.strokes > 3 && !this.kind) ? null : "Pull the sword"), () => this.pullSword());
 
     const [bx, bz] = yard("books", BELL[0] + 0.4, BELL[1] + 0.6);
     add(bx, bz, 1.4, () => "Ring the bell", () => {
-      this.face(this.built.bell.position.x, this.built.bell.position.z);
-      this.perform({ long: 1.9, pose: (t) => (t < 0.45 ? { rx: -2.6, lx: -2.5, rz: 0.3, lz: -0.3, nod: -0.3 } : t < 0.95 ? { rx: -1.1, lx: -1, re: -0.9, le: -1, rz: 0.3, lz: -0.3, drop: 0.13, Rk: 0.45, Lk: 0.45, Rx: -0.25, Lx: -0.25, lean: 0.15 } : {}), rate: 9, marks: [{ t: 0.75, run: () => {
+      const { bell } = this.built;
+      const rope = bell.localToWorld(new THREE.Vector3(ROPE[0], 0, ROPE[2]));
+      const a = Math.atan2(bx - bell.position.x, bz - bell.position.z);
+      const from = this.at.clone();
+      const pull = (t: number) => smooth(0.5, 0.75, t) * smooth(1.35, 0.95, t);
+      this.face(rope.x - Math.sin(a) * 2, rope.z - Math.cos(a) * 2);
+      this.want = a + Math.PI;
+      this.haul = pull;
+      this.perform({ long: 1.9, watch: true, where: (t) => { const k = smooth(0, 0.3, t); return [mix(from.x, rope.x + Math.sin(a) * 0.36, k), from.y, mix(from.z, rope.z + Math.cos(a) * 0.36, k)]; }, pose: (t) => (t < 1.45 ? { rx: -2.55 + pull(t) * 1.15, lx: -2.4 + pull(t) * 1.15, re: -0.25 - pull(t) * 0.75, le: -0.35 - pull(t) * 0.75, rz: 0.36, lz: -0.36, nod: -0.32 + pull(t) * 0.4, drop: pull(t) * 0.2, Rk: pull(t) * 0.75, Lk: pull(t) * 0.75, Rx: pull(t) * -0.4, Lx: pull(t) * -0.4, Rf: pull(t) * -0.35, Lf: pull(t) * -0.35, lean: pull(t) * 0.14 } : {}), rate: 16, marks: [{ t: 0.75, run: () => {
         this.sound.bell();
         this.swing = 1;
         this.wings.startle(this.built.bell.position);
@@ -335,10 +382,17 @@ export class Game {
 
     add(SHORE.x, SHORE.z, 1.6, () => (this.skip ? null : "Skip a stone"), () => this.skipStone());
     add(SPOT.x - 0.5, SPOT.z, 1.2, () => "Fish", () => this.startFishing());
+    let strokes = 0;
     add(this.cat.root.position.x, this.cat.root.position.z, 1.3, () => "Pet the cat", () => {
       this.face(this.cat.root.position.x, this.cat.root.position.z);
-      this.perform({ long: 2.4, pose: (t) => ({ lean: 0.55, rx: -0.95 + Math.sin(t * 5) * 0.09, re: -0.3, drop: 0.12, Rx: -0.4, Lx: -0.4, Rk: 0.6, Lk: 0.6, nod: 0.1 }), marks: [{ t: 0.5, run: () => this.sound.purr() }] });
-      if (!memory.has("petted cat")) this.say("He has decided I may live.", 900);
+      const enough = ++strokes % 4 === 0;
+      this.perform({
+        long: enough ? 1.8 : 2.4, watch: true, rate: enough ? 14 : 9,
+        pose: (t) => (enough && t > 0.95 ? { lean: -0.14, rx: -1.5, re: -1.6, rz: -0.5, nod: 0.2 } : { lean: 0.55, rx: -0.95 + Math.sin(t * 5) * 0.09, re: -0.3, drop: 0.12, Rx: -0.4, Lx: -0.4, Rk: 0.6, Lk: 0.6, nod: 0.1 }),
+        marks: [{ t: 0.5, run: () => { this.sound.purr(); this.pleased = 2.2; } }, ...(enough ? [{ t: 0.92, run: () => { this.sound.spit(); this.pleased = -0.8; } }] : [])],
+      });
+      if (enough) this.say("That was one too many.", 1300);
+      else if (!memory.has("petted cat")) this.say("He has decided I may live.", 900);
       memory.add("petted cat");
     });
 
@@ -353,32 +407,72 @@ export class Game {
       this.scene.add(cap);
       add(x, z, 1.15, () => (cap.visible ? "Pick the red caps" : null), () => {
         this.face(x, z);
-        this.perform({ long: 1.1, pose: (t) => (t < 0.7 ? { lean: 0.75, drop: 0.32, Rx: -1.1, Lx: -0.5, Rk: 1.5, Lk: 1.2, rx: -0.75, re: -0.1, nod: 0.1 } : {}), marks: [{ t: 0.5, run: () => {
+        this.perform({ long: 2, pose: (t) => (t < 0.75 ? { lean: 0.75, drop: 0.32, Rx: -1.1, Lx: -0.5, Rk: 1.5, Lk: 1.2, rx: -0.75, re: -0.1, nod: 0.1 } : t < 1.7 ? { rx: -0.95, re: -1.25, rz: 0.12, nod: 0.3, cock: 0.1 } : { rx: 0.2, re: -0.9 }), marks: [{ t: 0.55, run: () => {
           cap.visible = false;
-          this.sound.pick();
+          this.props.hold("cap");
+          this.sound.note(Math.min(8, picked * 2));
+          for (let i = 0; i < 6; i++) this.motes.add({ x, y: cap.position.y + 0.1, z, vx: (Math.random() - 0.5) * 1.2, vy: 0.6 + Math.random() * 0.8, vz: (Math.random() - 0.5) * 1.2, size: 0.03, life: 0.7, color: "#6b5a3c", fall: 5 });
           caps++;
-          this.count();
-          this.say(caps >= 3 ? (memory.has("has caps") ? "Three. Maren will be pleased." : "A handful of red caps. Someone will want these.") : caps === 2 ? "That's two." : "White spots on top. That's one.");
+          picked++;
+          const asked = memory.has("asked caps");
+          this.say(picked === 1 ? "White spots on top. That's one." : picked === 2 ? "That's two." : picked === 3 ? (asked ? "Three. Maren will be pleased." : "A handful of red caps. Someone will want these.") : picked === 7 ? "That must be the last in the wood." : "I seem to have got into the habit.");
         } }] });
       });
     }
 
-    const out: Record<Place, string> = { smith: "No answer. He's at the anvil.", herbs: "No answer. She's at the pot.", wood: "No answer. They're all in the yard.", fish: "No answer. I should try the dock.", books: "No answer. He's under the tree." };
+    const out: Record<Place, string[]> = {
+      smith: ["No answer. He's at the anvil.", "A very good hinge, though.", "Still at the anvil."],
+      herbs: ["No answer. She's at the pot.", "It smells of thyme in there.", "Still at the pot."],
+      wood: ["No answer. They're all in the yard.", "Something in there clucked.", "Still in the yard."],
+      fish: ["No answer. I should try the dock.", "The house of a man who is never in.", "Still on the dock."],
+      books: ["No answer. He's under the tree.", "The door is held shut by books.", "Still under the tree."],
+    };
+    const knocks: Partial<Record<Place, number>> = {};
     for (const id of Object.keys(PLACES) as Place[]) {
       const d = this.built.doors[id];
       add(d.x, d.z, 1.15, () => "Knock", () => {
         this.face(PLACES[id].x - Math.cos(PLACES[id].a), PLACES[id].z + Math.sin(PLACES[id].a));
-        this.perform({ long: 1.1, pose: (t) => ({ rx: -1.45 + Math.sin(t * 34) * 0.13 * (t > 0.3 && t < 0.85 ? 1 : 0), re: -0.9 }), rate: 16, marks: [{ t: 0.35, run: () => this.sound.knock() }], done: () => this.say(out[id]) });
+        this.perform({ long: 1.1, pose: (t) => ({ rx: -1.45 + Math.sin(t * 34) * 0.13 * (t > 0.3 && t < 0.85 ? 1 : 0), re: -0.9 }), rate: 16, marks: [{ t: 0.35, run: () => this.sound.knock() }], done: () => this.say(out[id][(knocks[id] = (knocks[id] ?? -1) + 1) % 3]) });
       });
     }
   }
-  private count() { if (caps >= 3 && memory.has("asked caps")) memory.add("has caps"); }
+  private get kind() { return KINDNESS.every((k) => memory.has(k)); }
+  private haul: ((t: number) => number) | null = null; // how far down the bell rope is
+  private pleased = 0; // the cat
+  private fetched = 0;
 
   // ---- what he does ----
 
   private face(x: number, z: number) { this.want = Math.atan2(x - this.at.x, z - this.at.z); }
   private want: number | null = null;
-  private perform(d: Deed) { this.deed = { ...d, t: 0 }; }
+  private perform(d: Deed) {
+    this.deed = { ...d, t: 0 };
+    if (d.watch) this.aim = { yaw: this.outlook(this.want ?? this.facing, d.watch === "front"), pitch: d.watch === "front" ? 0.06 : 0.2 };
+  }
+  /** The best side to watch him from: near where you're looking already, and not from inside a wall. */
+  private outlook(facing: number, front: boolean) {
+    const look = new THREE.Vector3(this.at.x, this.at.y + 1.3, this.at.z);
+    const tree = (yaw: number) => this.trunks.some((t) => Math.hypot(t.x - look.x - Math.sin(yaw) * 4.6, t.z - look.z - Math.cos(yaw) * 4.6) < 2.2);
+    const score = (yaw: number) => Math.min(4, this.clear(look, yaw, 0.2, 4.4)) - (tree(yaw) ? 1.2 : 0) - Math.abs(turnTo(this.cam.yaw, yaw)) * 0.5;
+    return (front ? [0.6, -0.6, 1, -1] : [1.1, -1.1, 1.5, -1.5, 1.9, -1.9]).map((side) => facing + (front ? 0 : Math.PI) + side).sort((a, b) => score(b) - score(a))[0];
+  }
+  /** Somebody nearby says something in passing. */
+  private call(key: keyof typeof calls, wait = 0) {
+    const { who, say } = calls[key];
+    const p = this.folks.people[who];
+    if (memory.has(`call ${key}`) || p.at.distanceTo(this.at) > 18) return;
+    memory.add(`call ${key}`);
+    this.after(wait, () => {
+      if (this.chat) return;
+      p.wave();
+      for (let i = 0; i < 5; i++) this.after(i * 0.09, () => this.sound.speak(folk[who].pitch * 1.1));
+      this.tell({ line: { id: ++this.lineId, text: say, who: folk[who].name } });
+    });
+  }
+  /** Whether everything in the list has happened. The rest of the list is in folk.ts. */
+  private knows(what?: Known) {
+    return !what || [what].flat().every((k) => (k === "cap" ? caps > 0 : k === "boot" ? boot : k === "night" ? this.sky.night > 0.55 : memory.has(k)));
+  }
   private after(t: number, run: () => void) { this.later.push({ t, run }); }
   private say(text: string, wait = 0) {
     if (wait) return this.after(wait / 1000, () => this.say(text));
@@ -416,12 +510,24 @@ export class Game {
   }
 
   private stoke() {
-    this.face(0, 0);
-    this.perform({ long: 1.2, pose: (t) => (t < 0.35 ? { lean: 0.6, drop: 0.2, Rx: -0.7, Lx: -0.7, Rk: 1.1, Lk: 1.1, rx: -0.6 } : { rx: -1.3, re: -0.2 }), marks: [{ t: 0.65, run: () => {
-      this.fire.flare = 1;
-      this.sound.flare();
-      for (let i = 0; i < 46; i++) this.motes.add({ x: (Math.random() - 0.5) * 0.6, y: this.land.soil(0, 0) + 0.5, z: (Math.random() - 0.5) * 0.6, vx: (Math.random() - 0.5) * 1.5, vy: 1.6 + Math.random() * 3.2, vz: (Math.random() - 0.5) * 1.5, size: 0.035, life: 1 + Math.random() * 1.6, color: Math.random() > 0.4 ? "#ffb04a" : "#ff6a20", wander: 5, drag: 0.6 });
-    } }] });
+    this.want = Math.atan2(1, -2.6); // the woodpile, then the fire
+    this.perform({
+      long: 1.9, rate: 11, watch: true,
+      pose: (t) => (t < 0.5 ? { lean: 0.7, drop: 0.3, Rx: -1, Lx: -0.6, Rk: 1.4, Lk: 1.2, rx: -0.7, re: -0.1, lx: -0.2, le: -0.8 } : t < 1 ? { rx: 0.55, re: -0.7, rz: -0.25, twist: -0.4, lean: 0.05, lx: -0.5, drop: 0.05, Rk: 0.2 } : t < 1.45 ? { rx: -1.35, re: -0.15, twist: 0.35, lean: 0.22, lx: 0.4 } : {}),
+      marks: [
+        { t: 0.42, run: () => { this.props.hold("log"); this.sound.step("wood", 0.6); this.face(0, 0); } },
+        { t: 1.08, run: () => {
+          this.sound.whoosh();
+          const y = this.land.soil(0, 0);
+          this.props.toss("log", new THREE.Vector3((Math.random() - 0.5) * 0.2, y + 0.42, 0.1), 0.42, 0.5, () => {
+            this.fire.flare = 1;
+            this.sound.flare();
+            this.sound.chop(0.35);
+            for (let i = 0; i < 46; i++) this.motes.add({ x: (Math.random() - 0.5) * 0.6, y: y + 0.5, z: (Math.random() - 0.5) * 0.6, vx: (Math.random() - 0.5) * 1.5, vy: 1.6 + Math.random() * 3.2, vz: (Math.random() - 0.5) * 1.5, size: 0.035, life: 1 + Math.random() * 1.6, color: Math.random() > 0.4 ? "#ffb04a" : "#ff6a20", wander: 5, drag: 0.6 });
+          }, 9);
+        } },
+      ],
+    });
   }
   private light() {
     if (this.seat < 0) this.perform({ long: 1.1, pose: () => ({ lean: 0.6, drop: 0.25, Rx: -0.9, Lx: -0.6, Rk: 1.3, Lk: 1.1, rx: -0.9, re: -0.2 }) });
@@ -436,42 +542,122 @@ export class Game {
     this.say(lines.dark[this.darkSaid++ % lines.dark.length], 900);
   }
 
+  /** Lift, hold until it goes still, and come down. Strike on the glint and it falls open in one. */
   private splitLog(x: number, z: number) {
-    const sharp = memory.has("sharp");
-    this.at.x = x;
-    this.at.z = z;
-    this.face(this.billet.at.x, this.billet.at.z);
+    const from = this.at.clone();
+    this.want = Math.atan2(this.billet.at.x - x, this.billet.at.z - z);
     this.knight.draw(true);
-    const blows = sharp ? 1 : 2;
-    const up: Pose = { rx: -2.6, lx: -2.55, re: -0.7, le: -0.75, rz: 0.33, lz: -0.33, rw: 0.1, lean: -0.12, Rx: -0.15, Lx: 0.12 };
-    const down: Pose = { rx: -0.7, lx: -0.68, re: -0.1, le: -0.14, rz: 0.36, lz: -0.36, rw: 1.15, lean: 0.38, drop: 0.12, Rx: -0.3, Lx: 0.1, Rk: 0.4, Lk: 0.3 };
+    const up: Pose = { rx: -2.6, lx: -2.55, re: -0.7, le: -0.75, rz: 0.33, lz: -0.33, rw: 0.1, lean: -0.14, Rx: -0.18, Lx: 0.14, Rk: 0.08, Lk: 0.1 };
+    const down: Pose = { rx: -0.7, lx: -0.68, re: -0.1, le: -0.14, rz: 0.36, lz: -0.36, rw: 1.15, lean: 0.42, drop: 0.16, Rx: -0.36, Lx: 0.06, Rk: 0.55, Lk: 0.4 };
+    const [still, late] = [0.78, 1.28];
+    const where = (t: number): [number, number, number] => { const k = smooth(0, 0.35, t); const px = mix(from.x, x, k); const pz = mix(from.z, z, k); return [px, this.land.height(px, pz), pz]; };
+    const strike = () => {
+      const t = this.deed?.t ?? 9;
+      const clean = t >= still - 0.04 && t <= late;
+      this.perform({ long: 0.95, rate: 26, pose: () => down, marks: [{ t: 0.11, run: () => this.blow(clean) }], done: () => (this.nicked ? this.splitLog(x, z) : this.knight.draw(false)) });
+    };
     this.perform({
-      long: blows * 1.15 + 0.5, rate: 17,
-      pose: (t) => { const k = t % 1.15; return t > blows * 1.15 ? down : k < 0.62 ? up : down; },
-      marks: Array.from({ length: blows }, (_, i) => ({ t: i * 1.15 + 0.72, run: () => {
-        this.sound.whoosh();
-        this.sound.chop(1);
-        this.shake = 0.12;
-        if (i === blows - 1) this.billet.chop(this.stage);
-        else this.billet.nudge();
-      } })),
+      long: 1.9, rate: 8, watch: true, where,
+      pose: (t) => (t > late ? { ...up, rz: 0.33 + Math.sin(t * 46) * 0.02, lean: -0.14 + (t - late) * 0.12 } : up), // it gets heavy
+      marks: [{ t: still, run: () => {
+        this.sound.tick();
+        const tip = this.knight.drawn.localToWorld(new THREE.Vector3(0, -0.9, 0));
+        for (let i = 0; i < 9; i++) this.motes.add({ x: tip.x, y: tip.y, z: tip.z, vx: (Math.random() - 0.5) * 1.1, vy: (Math.random() - 0.3) * 1.1, vz: (Math.random() - 0.5) * 1.1, size: 0.035, life: 0.4, color: "#ffffff" });
+      } }],
+      tap: { label: () => ((this.deed?.t ?? 0) >= still && (this.deed?.t ?? 9) <= late ? "Now!" : "Strike"), run: strike },
+      done: strike,
+    });
+  }
+  private blow(clean: boolean) {
+    const sharp = memory.has("sharp");
+    this.sound.whoosh();
+    this.sound.chop(clean ? 1.2 : 1);
+    this.shake = clean ? 0.2 : 0.12;
+    if (!clean && !sharp && !this.nicked) { this.nicked = true; this.streak = 0; this.billet.nudge(); return; } // a blunt sword needs another go
+    this.nicked = false;
+    this.billet.chop(this.stage, clean);
+    logs++;
+    this.pile.count = Math.min(15, logs * 2);
+    for (const n of [3, 7]) if (logs === n) memory.add(`split ${n}`);
+    const first = !memory.has("split");
+    memory.add("split");
+    this.streak = clean ? this.streak + 1 : 0;
+    if (clean) { memory.add("clean"); this.sound.note(Math.min(8, this.streak)); }
+    if (first && !clean) { this.say(sharp ? "One blow. Aldric knows his trade." : "Two blows. It used to be one.", 500); this.call("split", 4.5); }
+    else if (clean && !memory.has("call clean")) this.call("clean", 0.6);
+    else if (this.streak > 1) this.say(["Two in a row.", "Three. It's all in the holding.", "Four.", "Five. I should have done this for a living."][Math.min(3, this.streak - 2)], 300);
+  }
+
+  /** Up onto the stone, both hands, and heave. */
+  private pullSword() {
+    const a = Math.atan2(this.at.x - GLADE.x, this.at.z - GLADE.z);
+    const y = this.land.soil(GLADE.x, GLADE.z);
+    const spot = (d: number, high: number): [number, number, number] => [GLADE.x + Math.sin(a) * d, high, GLADE.z + Math.cos(a) * d];
+    const [low, top, foot] = [this.at.toArray() as [number, number, number], spot(0.35, y + 0.9), spot(1.42, this.land.soil(...(([x, , z]) => [x, z] as const)(spot(1.42, 0))))];
+    const free = this.kind;
+    const long = free ? 6.2 : 2.7;
+    const hop = (p: number[], q: number[], k: number): [number, number, number] => [mix(p[0], q[0], k), mix(p[1], q[1], k) + Math.sin(k * Math.PI) * 0.35, mix(p[2], q[2], k)];
+    const heave = (t: number) => smooth(0.85, 1.05, t) * smooth(2.1, 1.9, t);
+    const lift = (t: number) => smooth(1.2, 2.6, t) * smooth(5.3, 4.2, t);
+    const base = y + 1.62;
+    const leap: Pose = { Rx: -1.05, Rk: 1.3, Lx: -0.2, Lk: 0.7, rx: -0.9, lx: -0.9, re: -0.5, le: -0.5, lean: 0.25 };
+    this.want = a + Math.PI;
+    this.sound.whoosh();
+    this.blade = (t) => { this.stoneSword.position.y = base + (free ? lift(t) * 0.86 : 0); };
+    this.perform({
+      long, watch: free ? "front" : true, rate: 15,
+      where: (t) => (t < 0.45 ? hop(low, top, smooth(0, 0.45, t)) : t > long - 0.45 ? hop(top, foot, smooth(long - 0.45, long - 0.05, t)) : top),
+      pose: (t) => {
+        if (t < 0.36 || t > long - 0.4) return leap;
+        if (free) { const k = lift(t); return { rx: -0.62 - k * 1.85, lx: -0.62 - k * 1.85, re: -0.2, le: -0.2, rz: 0.4, lz: -0.4, lean: 0.24 * (1 - k), nod: 0.2 - k * 0.6, Rk: 0.2, Lk: 0.2, Rx: -0.12, Lx: -0.12, drop: 0.02 }; }
+        const k = heave(t);
+        return { rx: -0.62, lx: -0.62, re: -0.15 - k * 0.2, le: -0.15 - k * 0.2, rz: 0.4, lz: -0.4, lean: 0.3 - k * 0.34 + Math.sin(t * 42) * 0.022 * k, nod: 0.2 - k * 0.45, Rx: -0.35, Lx: -0.35, Rk: 0.75 - k * 0.3, Lk: 0.75 - k * 0.3, Rf: -0.35, Lf: -0.35, drop: 0.13 - k * 0.07 };
+      },
+      marks: free ? [
+        { t: 0.45, run: () => this.sound.step("wood", 0.9) },
+        { t: 1.25, run: () => this.sound.scrape() },
+        { t: 2.5, run: () => {
+          this.sound.chime();
+          this.wings.startle(this.stoneSword.position);
+          for (let i = 0; i < 60; i++) this.motes.add({ x: GLADE.x + (Math.random() - 0.5) * 2.4, y: y + 1 + Math.random() * 1.5, z: GLADE.z + (Math.random() - 0.5) * 2.4, vy: 0.25 + Math.random() * 0.5, size: 0.035, life: 2 + Math.random() * 2.5, color: "#ffe2a0", wander: 1.6 });
+          this.say("Oh.");
+        } },
+        { t: 4.9, run: () => this.sound.scrape() },
+      ] : [{ t: 0.45, run: () => this.sound.step("wood", 0.9) }, { t: 1, run: () => { this.sound.scrape(); if (this.strokes === 1) this.shake = 0.08; } }],
       done: () => {
-        this.knight.draw(false);
-        const first = !memory.has("split");
-        memory.add("split");
-        if (first) this.say(sharp ? "One blow. Aldric knows his trade." : "Two blows. It used to be one.");
+        this.blade = null;
+        this.stoneSword.position.y = base;
+        memory.add("stone");
+        if (free) { memory.add("drawn"); this.say("It can stay. Somebody else might need it."); }
+        else this.say(["It doesn't move.", "It moved. No. That was me.", "It can stay. I have one already.", "Perhaps it's waiting for something."][Math.min(3, this.strokes++)]);
       },
     });
   }
+  private blade: ((t: number) => void) | null = null;
+
+  private throwStick() {
+    // Somewhere open ahead of him, and dry
+    const dry = (d: number) => { const [x, z] = [this.at.x + Math.sin(this.facing) * d, this.at.z + Math.cos(this.facing) * d]; return toWater(x, z) > 0.6 && Math.hypot(x, z) < EDGE - 2 && !this.trunks.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + 0.4) && !this.built.walls.some((w) => Math.hypot(w.x - x, w.z - z) < Math.max(w.w, w.d) + 1); };
+    const far = [10, 9, 8, 7, 6, 5, 4, 3].find(dry) ?? 2;
+    const [x, z] = [this.at.x + Math.sin(this.facing) * far, this.at.z + Math.cos(this.facing) * far];
+    this.props.hold("stick");
+    this.perform({ long: 1.15, rate: 14, pose: (t) => (t < 0.45 ? { rx: 0.9, re: -1.1, rz: -0.4, twist: -0.55, lean: -0.05, lx: -0.8 } : { rx: -1.9 + (t - 0.45), re: -0.1, twist: 0.45, lean: 0.24, lx: 0.4, Rx: 0.25, Lx: -0.35, Lk: 0.3 }), marks: [{ t: 0.53, run: () => {
+      this.sound.whoosh();
+      const long = 0.35 + far * 0.07;
+      this.props.toss("stick", new THREE.Vector3(x, this.land.height(x, z) + 0.04, z), long, 1 + far * 0.14, () => this.sound.step("wood", 0.4));
+      this.dog.fetch(x, z, long);
+    } }] });
+  }
   private shake = 0;
 
-  private skips = 0;
   private skipStone() {
     const a = Math.atan2(29.5 - this.at.x, 16.5 - this.at.z);
     this.want = a;
+    this.props.hold("stone");
     this.perform({ long: 1.3, rate: 14, pose: (t) => (t < 0.45 ? { rx: 0.7, re: -0.9, rz: -0.6, twist: -0.6, lean: 0.12, lx: -0.7, drop: 0.08, Rk: 0.3 } : { rx: -1.2, re: -0.1, rz: 0.5, twist: 0.5, lean: 0.25, lx: 0.5 }), marks: [{ t: 0.55, run: () => {
       this.sound.whoosh();
-      const hops = 2 + Math.floor(Math.random() * 6);
+      this.props.hold(null);
+      const hops = Math.min(9, 2 + Math.floor(Math.random() * 3.6) + Math.min(5, Math.floor(++throws * 0.6)));
       this.skip = { x: this.at.x + Math.sin(a) * 0.6, z: this.at.z + Math.cos(a) * 0.6, y: this.at.y + 0.7, vy: 0.5, v: 8.5, a, hops: 0, left: hops };
       this.pebble.visible = true;
     } }] });
@@ -480,7 +666,7 @@ export class Game {
   private startFishing() {
     this.at.set(SPOT.x, DOCK.y, SPOT.z);
     this.want = DOCK.a;
-    this.fishing = { t: 0, bite: 3.5 + Math.random() * 5, state: "cast" };
+    this.fishing = { t: 0, bite: 3.5 + Math.random() * 5, state: "cast", won: 0 };
     this.tackle.show(true);
     this.spareRod.visible = false;
     this.aim = { yaw: DOCK.a + Math.PI - 0.75, pitch: 0.24 };
@@ -489,6 +675,7 @@ export class Game {
   }
   private stopFishing() {
     this.fishing = null;
+    this.tackle.drag.x = this.tackle.drag.z = 0;
     this.tackle.show(false);
     this.spareRod.visible = true;
     this.at.x = SPOT.x - 0.5;
@@ -496,7 +683,22 @@ export class Game {
   private pull() {
     const f = this.fishing;
     if (!f || this.deed) return;
-    const caught = f.state === "bite";
+    if (f.state === "fight") {
+      this.sound.splash(0.5);
+      this.water.ripple(28.2 + this.tackle.drag.x, 16.2 + this.tackle.drag.z, 1.2);
+      if (this.running(f.t)) { f.won = Math.max(0, f.won - 1); return; }
+      f.t = 0;
+      this.sound.note(++f.won * 2);
+      if (f.won < 3) return;
+    } else if (f.state === "bite" && catches > 1 && !memory.has("bishop") && Math.random() < (memory.has("asked bishop") ? 0.7 : 0.3)) {
+      // The old pike. Pull when he rests, and let him run when he runs
+      Object.assign(f, { state: "fight", t: 0, won: 0 });
+      this.sound.splash(1);
+      this.say("That's no trout.");
+      return;
+    }
+    const bishop = f.state === "fight";
+    const caught = f.state === "bite" || bishop;
     this.sound.splash(caught ? 0.8 : 0.3);
     this.water.ripple(28.2, 16.2, 1);
     if (!caught) {
@@ -505,41 +707,49 @@ export class Game {
       this.sound.whoosh();
       return;
     }
-    const kind = catches === 0 ? 0 : catches === 1 && !memory.has("ring") ? 1 : Math.random() < 0.22 ? 2 : 0;
-    catches++;
+    const kind = bishop ? 3 : catches === 0 ? 0 : catches === 1 && !memory.has("ring") ? 1 : !memory.has("boot") && Math.random() < 0.4 ? 2 : 0;
+    const count = catches++;
+    this.tackle.drag.x = this.tackle.drag.z = 0;
     this.prizes.forEach((p, i) => { p.visible = i === kind; });
     const from = new THREE.Vector3(28.2, WATER, 16.2);
     const hand = new THREE.Vector3(this.at.x + 0.5, this.at.y + 0.95, this.at.z);
     const back = new THREE.Vector3(27.4, WATER, 15.4);
     this.sound.chime();
     this.perform({
-      long: kind === 1 ? 2.6 : 3.4, rate: 7,
+      long: kind === 0 || kind === 3 ? 3.4 : 2.6, rate: 7,
       pose: () => ({ ...sitting(0.76, -1.5, 1.4), rx: -1, re: -0.9, rw: 0.4, lx: -1.15, le: -0.5, lz: -0.25, nod: 0.18 }),
       done: () => {
         this.prizes.forEach((p) => { p.visible = false; });
         memory.add("caught");
         if (kind === 1) memory.add("ring");
+        if (kind === 2) { memory.add("boot"); boot = true; }
+        if (kind === 3) memory.add("bishop");
         if (this.fishing) Object.assign(this.fishing, { t: 0, state: "cast", bite: 3.5 + Math.random() * 6 });
       },
-      marks: kind === 1 ? [] : [{ t: 2.95, run: () => { this.sound.splash(0.6); this.water.ripple(back.x, back.z, 1); } }],
+      marks: kind === 1 || kind === 2 ? [] : [{ t: 2.95, run: () => { this.sound.splash(kind === 3 ? 1.1 : 0.6); this.water.ripple(back.x, back.z, 1); } }],
     });
     this.prizePath = (t) => {
       const go = clamp(t / 0.6, 0, 1);
       this.prize.position.lerpVectors(from, hand, go);
       this.prize.position.y += Math.sin(go * Math.PI) * 0.9;
-      if (kind !== 1 && t > 2.3) { const u = clamp((t - 2.3) / 0.65, 0, 1); this.prize.position.lerpVectors(hand, back, u); this.prize.position.y += Math.sin(u * Math.PI) * 0.6; }
-      this.prize.rotation.set(0, this.time * (kind === 1 ? 2 : 0) + 1.6, kind === 0 ? Math.sin(this.time * 26) * 0.25 : 0);
+      if ((kind === 0 || kind === 3) && t > 2.3) { const u = clamp((t - 2.3) / 0.65, 0, 1); this.prize.position.lerpVectors(hand, back, u); this.prize.position.y += Math.sin(u * Math.PI) * 0.6; }
+      this.prize.rotation.set(0, this.time * (kind === 1 ? 2 : 0) + 1.6, kind === 0 ? Math.sin(this.time * 26) * 0.25 : kind === 3 ? Math.sin(this.time * 9) * 0.16 : 0);
     };
-    this.say(["A trout. Go on, back you go.", "A ring. Silver, with a leaf on it.", "A boot. Not one of mine."][kind], 700);
+    const fish = ["A trout. Go on, back you go.", "A perch. He looks annoyed.", "A small one. I won't tell anyone.", "I believe we've met.", "Back you go. Mind the hook."];
+    this.say([fish[count === 0 ? 0 : count % fish.length], "A ring. Silver, with a leaf on it.", "A boot. Not one of mine.", "So you're Bishop. Go on, sir."][kind], 700);
+    if (kind === 3) this.call("bishop", 4.4);
   }
   private prizePath: ((t: number) => void) | null = null;
+  /** A hooked pike runs for a while, then rests. */
+  private running(t: number) { return t % 2.6 < 1.2; }
 
   private lift(hen: Bird) {
     this.carrying = hen;
     hen.held = true;
     this.sound.cluck();
     this.perform({ long: 0.6, pose: () => ({ lean: 0.7, drop: 0.3, Rx: -1, Lx: -0.6, Rk: 1.4, Lk: 1.2, rx: -0.9, lx: -0.9, rz: 0.2, lz: -0.2 }) });
-    if (hen.name && !memory.has("hen home")) this.say(memory.has("asked hen") ? "Your majesty." : "Somebody will be missing you.", 700);
+    this.after(0.35, () => hen.shed(this.stage, 5));
+    if (hen === this.folks.duchess && !memory.has("hen home")) this.say(memory.has("asked hen") ? "Your majesty." : "Somebody will be missing you.", 700);
   }
   private release(home: boolean) {
     const hen = this.carrying;
@@ -549,14 +759,19 @@ export class Game {
     hen.at.set(this.at.x + Math.sin(this.facing) * 0.6, this.at.y, this.at.z + Math.cos(this.facing) * 0.6);
     this.sound.cluck();
     if (home) { memory.add("hen home"); hen.move(HEN_HOME, 2.2); this.sound.chime(); this.speakTo("wren"); }
-    else if (hen.name && !memory.has("hen home")) hen.move([hen.at.x, hen.at.z], 1.6);
+    else if (hen === this.folks.duchess && !memory.has("hen home")) hen.move([hen.at.x, hen.at.z], 1.6);
   }
 
   // ---- talking ----
 
-  private speakTo(who: Who) {
+  private speakTo(who: Who, about?: string) {
     const f = folk[who];
-    const open = f.opens.find((o) => !o.needs || memory.has(o.needs))!;
+    const pages = (o: (typeof f.opens)[number]) => [o.page].flat();
+    const heard = (o: (typeof f.opens)[number]) => `heard ${who} ${pages(o)[0]}`;
+    const open = f.opens.find((o) => this.knows(o.needs) && !(o.unless && memory.has(o.unless)) && !(o.once && memory.has(heard(o))))!;
+    const turn = turns.get(heard(open)) ?? 0;
+    if (!about) { memory.add(heard(open)); turns.set(heard(open), turn + 1); }
+    this.tell({ line: { id: ++this.lineId, text: "" } });
     this.folks.people[who].talking = true;
     const p = this.folks.people[who];
     this.face(p.at.x, p.at.z);
@@ -568,20 +783,23 @@ export class Game {
     const side = [a + Math.PI - 0.72, a + Math.PI + 0.72].sort((x, y) => Math.abs(turnTo(this.cam.yaw, x)) - Math.abs(turnTo(this.cam.yaw, y)))[0];
     this.aim = { yaw: who === "osric" ? DOCK.a - 0.5 : side, pitch: 0.1 };
     this.dragged = -9;
-    this.open(who, open.page);
+    this.open(who, about ?? pages(open)[turn % pages(open).length]);
   }
   private open(who: Who, id: string) {
     const page = folk[who].pages[id];
     this.chat = { who, page };
+    this.props.hold(page.holds ?? null);
     this.tell({ talk: { id: ++this.chatId, who, name: folk[who].name, text: page.says, replies: this.replies().map((r) => r.say) } });
   }
   private replies(): Reply[] {
-    return this.chat ? this.chat.page.replies.filter((r) => (!r.needs || memory.has(r.needs)) && !(r.unless && memory.has(r.unless))) : [];
+    return this.chat ? this.chat.page.replies.filter((r) => this.knows(r.needs) && !(r.unless && memory.has(r.unless))) : [];
   }
   answer(i: number) {
     const r = this.replies()[i];
     if (!r || !this.chat) return;
-    if (r.sets) { memory.add(r.sets); this.count(); if (r.sets === "sharp") { this.sound.scrape(); } if (r.sets.startsWith("gave")) this.sound.chime(); }
+    if (r.gives === "cap") { caps--; memory.add(`gave ${++given}`); this.sound.note(Math.min(8, given * 2)); }
+    if (r.gives === "boot") { boot = false; this.sound.chime(); }
+    if (r.sets) { memory.add(r.sets); if (r.sets === "sharp") this.sound.scrape(); if (r.sets.startsWith("gave")) this.sound.chime(); }
     if (r.to) this.open(this.chat.who, r.to);
     else this.leave();
   }
@@ -590,6 +808,7 @@ export class Game {
     const p = this.folks.people[this.chat.who];
     p.talking = p.speaking = false;
     this.chat = null;
+    this.props.hold(null);
     this.aim.pitch = 0.26;
     this.tell({ talk: null });
   }
@@ -602,7 +821,7 @@ export class Game {
 
   // ---- controls ----
 
-  act(i: number) { this.sound.wake(); if (!this.deed) this.actions[i]?.run(); }
+  act(i: number) { this.sound.wake(); if (!this.deed || this.deed.tap) this.actions[i]?.run(); }
 
   private listen() {
     const on = { signal: this.gone.signal };
@@ -766,13 +985,19 @@ export class Game {
       hen.position.copy(this.knight.chest.localToWorld(new THREE.Vector3(0, 0.02, 0.37)));
       hen.rotation.y = this.facing + 0.5;
     }
+    if (this.dog.carrying) this.props.hide("stick");
     this.dog.step(s, this.seat >= 0 ? new THREE.Vector3(-1.5, 0, -1.75) : null, this.facing);
     for (const d of this.deer) d.step(s);
     this.billet.step(dt);
-    this.cat.tail.rotation.y = Math.max(0, Math.sin(this.time * 1.4)) ** 6 * 0.7;
-    this.cat.head.rotation.x = 0.1 + Math.sin(this.time * 0.9) * 0.04;
+    this.pleased -= Math.sign(this.pleased) * Math.min(Math.abs(this.pleased), dt);
+    this.cat.tail.rotation.y = this.pleased < 0 ? Math.sin(this.time * 26) * 0.5 : Math.max(0, Math.sin(this.time * (this.pleased > 0 ? 3 : 1.4))) ** 6 * 0.7;
+    this.cat.head.rotation.x += ((this.pleased > 0 ? -0.38 : 0.1) + Math.sin(this.time * 0.9) * 0.04 - this.cat.head.rotation.x) * ease(8, dt);
+    this.cat.head.rotation.z += ((this.pleased > 0 ? Math.sin(this.time * 4) * 0.22 : 0) - this.cat.head.rotation.z) * ease(6, dt);
     this.swing *= Math.exp(-dt * 0.5);
     this.built.bell.rotation.x = Math.sin(this.time * 5.4) * 0.6 * this.swing;
+    this.built.rope.position.y = ROPE[1] - (this.deed && this.haul ? this.haul(this.deed.t) * 0.42 : 0);
+    this.built.rope.rotation.x = -this.built.bell.rotation.x * 0.9; // it hangs straight, more or less
+    this.passing();
 
     this.drift(dt);
     this.follow(dt);
@@ -785,6 +1010,16 @@ export class Game {
     const wet = Math.max(0, toWater(this.at.x, this.at.z));
     this.sound.air(this.time, { fire: this.fire.lit * clamp(1 - Math.hypot(this.at.x, this.at.z) / 13, 0, 1), stream: clamp(1 - wet / 15, 0, 1) ** 1.5, night: this.sky.night });
   }
+
+  /** Things people remark on as he goes by. */
+  private passing() {
+    const { people, hens } = this.folks;
+    if (this.speed > 4.4 && this.land.planks(this.at.x, this.at.z) !== null && this.at.x > 15) this.call("dock");
+    for (const h of hens) if (h.scared) { h.scared = false; if (this.speed > 3.6 && people.wren.at.distanceTo(this.at) < 9) this.call("hens"); }
+    const [x, z] = this.coals;
+    if (this.speed > 0.6 && Math.hypot(x - this.at.x, z - this.at.z) < 1.9) this.call("sparks");
+  }
+  private coals = yard("smith", HEARTH[0], HEARTH[2]);
 
   private walk(dt: number) {
     const k = this.keys;
@@ -825,7 +1060,8 @@ export class Game {
       this.at.x += (sx - this.at.x) * ease(9, dt);
       this.at.z += (sz - this.at.z) * ease(9, dt);
     }
-    if (this.air) {
+    if (this.deed?.where) { this.at.set(...this.deed.where(this.deed.t)); this.air = false; }
+    else if (this.air) {
       this.vy -= 12.5 * dt;
       this.at.y += this.vy * dt;
       if (this.at.y <= floor && this.vy < 0) { this.air = false; this.at.y = floor; this.foot(1.3); this.squash = 0.12; this.going = 0; }
@@ -843,7 +1079,8 @@ export class Game {
       pose = deed.pose(deed.t);
       rate = deed.rate ?? 9;
       this.prizePath?.(deed.t);
-      if (deed.t >= deed.long) { this.deed = null; this.prizePath = null; deed.done?.(); }
+      this.blade?.(deed.t);
+      if (deed.t >= deed.long && this.deed === deed) { this.deed = this.prizePath = this.haul = null; this.props.hold(null); deed.done?.(); }
     } else if (this.seat >= 0) { pose = this.seated(); rate = 8; }
     else if (this.fishing) { pose = this.fish(dt); rate = 7; }
     else if (this.air) { pose = { Rx: -0.7, Rk: 0.95, Lx: 0.25, Lk: 0.5, rx: 0.5, lx: -0.7, re: -0.6, le: -0.7, lean: 0.12, rz: -0.35, lz: 0.35 }; rate = 13; }
@@ -871,11 +1108,13 @@ export class Game {
         pose.nod = clamp((1.55 - low) * 0.42, -0.1, 0.45);
         pose.look = 0;
         rate = 8;
+        if (this.props.held) Object.assign(pose, { rx: -0.85, re: -0.75, rz: 0.16 }); // holds it out to them
       }
     }
     if (this.carrying && !deed) Object.assign(pose, { rx: -0.95, lx: -0.95, re: -1.05, le: -1.05, rz: 0.3, lz: -0.3, twist: 0 });
     this.knight.pose(pose, dt, rate);
     this.knight.root.position.copy(this.at);
+    this.props.step(this.knight, this.facing, deed?.t ?? 0, dt);
     this.squash *= Math.exp(-dt * 9);
     // He leans into a turn, more the faster he's going
     const swerve = dt > 0 ? turnTo(this.faced, this.facing) / dt : 0;
@@ -899,6 +1138,17 @@ export class Game {
       const teasing = f.t > f.bite * 0.55 && f.t < f.bite * 0.55 + 0.35;
       if (teasing) this.tackle.under = 0.035;
       if (f.t > f.bite) { f.state = "bite"; f.t = 0; this.sound.plop(1.6); this.water.ripple(28.2, 16.2, 1.4); }
+    } else if (f.state === "fight") {
+      const run = this.running(f.t);
+      const { drag } = this.tackle;
+      const k = ease(run ? 5 : 2, dt);
+      drag.x += ((run ? Math.sin(this.time * 2.3) * 1.5 : 0.3) - drag.x) * k;
+      drag.z += ((run ? Math.cos(this.time * 1.7) * 1.3 : 0) - drag.z) * k;
+      this.tackle.under = run ? 0.15 : 0.08;
+      if (Math.random() < dt * (run ? 9 : 2)) this.water.ripple(28.2 + drag.x, 16.2 + drag.z, 0.9);
+      if (run && Math.random() < dt * 14) this.motes.add({ x: 28.2 + drag.x, y: WATER, z: 16.2 + drag.z, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 1.6, vz: (Math.random() - 0.5) * 2, size: 0.045, life: 0.6, color: "#d5e4ea", fall: 7 });
+      if (f.t > 15) { Object.assign(f, { state: "wait", t: 0, bite: 3 + Math.random() * 4 }); drag.x = drag.z = 0; this.say("Gone. He was only being polite."); }
+      return { ...base, rx: run ? -0.95 : -0.6, rw: run ? 0.35 : 0.72, lean: run ? 0.16 + Math.sin(this.time * 21) * 0.02 : -0.16, lx: -0.95 };
     } else {
       this.tackle.under = 0.13 + Math.sin(this.time * 30) * 0.04;
       if (Math.random() < dt * 5) this.water.ripple(28.2, 16.2, 0.8);
@@ -996,8 +1246,11 @@ export class Game {
     if (--k.left > 0 && toWater(k.x, k.z) < 0) return;
     this.skip = null;
     this.pebble.visible = false;
-    const count = ["None", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"][k.hops];
-    this.say(this.skips++ === 0 ? `${count}. My brother once did nine.` : `${count}.`, 400);
+    const count = ["None", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"][k.hops];
+    const record = k.hops > best && best > 0;
+    best = Math.max(best, k.hops);
+    if (k.hops === 9 && !memory.has("nine")) { memory.add("nine"); this.sound.chime(); this.say("Nine. There you are, brother.", 400); this.call("nine", 4.6); }
+    else this.say(throws === 1 ? `${count}. My brother once did nine.` : record ? `${count}. That's my best.` : `${count}.`, 400);
   }
 
   private burn(dt: number) {
@@ -1035,7 +1288,7 @@ export class Game {
       dist = tall ? 6.4 : 5;
     }
     const steering = this.time - this.dragged < 0.6;
-    if (!steering && (this.chat || this.seat >= 0 || this.fishing)) {
+    if (!steering && (this.chat || this.seat >= 0 || this.fishing || this.deed?.watch)) {
       this.cam.yaw += turnTo(this.cam.yaw, this.aim.yaw) * ease(3, dt);
       this.cam.pitch += (this.aim.pitch - this.cam.pitch) * ease(3, dt);
     } else if (!steering && this.time - this.dragged > 2.5 && this.speed > 1) this.cam.pitch += (0.26 - this.cam.pitch) * ease(0.7, dt);
@@ -1043,18 +1296,7 @@ export class Game {
 
     // Keep out of the ground and out of houses
     const dir = new THREE.Vector3(Math.sin(this.cam.yaw) * Math.cos(this.cam.pitch), Math.sin(this.cam.pitch), Math.cos(this.cam.yaw) * Math.cos(this.cam.pitch));
-    let clear = dist;
-    const at = new THREE.Vector3();
-    for (let d = 0.6; d <= dist; d += 0.2) {
-      at.copy(this.cam.look).addScaledVector(dir, d);
-      const inside = this.built.walls.some((w) => {
-        if (w.w < 1.9 || at.y > this.land.soil(w.x, w.z) + 4.2) return false;
-        const ox = at.x - w.x;
-        const oz = at.z - w.z;
-        return Math.abs(ox * Math.cos(w.a) - oz * Math.sin(w.a)) < w.w + 0.55 && Math.abs(ox * Math.sin(w.a) + oz * Math.cos(w.a)) < w.d + 0.6;
-      });
-      if (inside) { clear = Math.max(0.9, d - 0.25); break; }
-    }
+    const clear = this.clear(this.cam.look, this.cam.yaw, this.cam.pitch, dist);
     this.cam.dist += (clear - this.cam.dist) * ease(clear < this.cam.dist ? 14 : 3, dt);
     const eye = this.camera.position.copy(this.cam.look).addScaledVector(dir, this.cam.dist);
     eye.y = Math.max(eye.y, this.land.height(eye.x, eye.z) + 0.35, WATER + 0.3);
@@ -1066,44 +1308,70 @@ export class Game {
     if (this.seat >= 0 || this.knight.drawn.visible) shared.uFocus.value.z = 1; // nothing to see through from here
   }
 
+  /** How far back the view can go before it's inside a house. */
+  private clear(look: THREE.Vector3, yaw: number, pitch: number, dist: number) {
+    const [dx, dy, dz] = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+    for (let d = 0.6; d <= dist; d += 0.2) {
+      const [x, y, z] = [look.x + dx * d, look.y + dy * d, look.z + dz * d];
+      for (const w of this.built.walls) {
+        if (w.w < 1.9 || y > this.land.soil(w.x, w.z) + 4.2) continue;
+        const [ox, oz] = [x - w.x, z - w.z];
+        if (Math.abs(ox * Math.cos(w.a) - oz * Math.sin(w.a)) < w.w + 0.55 && Math.abs(ox * Math.sin(w.a) + oz * Math.cos(w.a)) < w.d + 0.6) return Math.max(0.9, d - 0.25);
+      }
+    }
+    return dist;
+  }
+
   /** What can be done from here. The nearest thing wins. */
   private choose() {
     const list: Action[] = [];
-    if (this.deed || this.chat || this.air) { /* busy */ }
+    if (this.deed?.tap) list.push({ key: "E", label: this.deed.tap.label(), run: this.deed.tap.run });
+    else if (this.deed || this.chat || this.air) { /* busy */ }
     else if (this.seat >= 0) {
       list.push({ key: "E", label: "Stand up", run: () => this.stand() });
       list.push(this.fire.out ? { key: "F", label: "Light the fire", run: () => this.light() } : { key: "F", label: "Put out the fire", run: () => this.douse() });
       if (!moment().turning) list.push({ key: "R", label: `Rest until ${nextTheme()}`, run: () => turnEarth() });
       list.push({ key: "Q", label: "Think", run: () => this.think() });
-    } else if (this.fishing) list.push({ key: "E", label: this.fishing.state === "bite" ? "Pull!" : "Pull", run: () => this.pull() }, { key: "Q", label: "Stop fishing", run: () => this.stopFishing() });
+    } else if (this.fishing) list.push({ key: "E", label: this.fishing.state === "fight" ? (this.running(this.fishing.t) ? "Let him run" : "Pull!") : this.fishing.state === "bite" ? "Pull!" : "Pull", run: () => this.pull() }, { key: "Q", label: "Stop fishing", run: () => this.stopFishing() });
     else if (this.carrying) {
       const wren = this.folks.people.wren;
-      const home = this.carrying.name && !memory.has("hen home") && this.at.distanceTo(wren.at) < 2.6;
-      list.push(home ? { key: "E", label: "Give Duchess to Wren", run: () => this.release(true) } : { key: "E", label: "Put her down", run: () => this.release(false) });
+      const near = this.at.distanceTo(wren.at) < 2.8;
+      const { duchess } = this.folks;
+      if (near && this.carrying === duchess && !memory.has("hen home")) list.push({ key: "E", label: "Give Duchess to Wren", run: () => this.release(true) });
+      else {
+        list.push({ key: "E", label: "Put her down", run: () => this.release(false) });
+        if (near && this.carrying !== duchess) list.push({ key: "F", label: "Show Wren", run: () => { const name = this.carrying!.name.toLowerCase(); this.release(false); this.speakTo("wren", name); } });
+      }
     } else {
-      let best = Infinity;
-      let pick: Action | null = null;
-      const consider = (x: number, z: number, reach: number, label: () => string | null, run: () => void, bias = 0) => {
+      const found: (Action & { score: number; talk: boolean })[] = [];
+      const consider = (x: number, z: number, reach: number, label: () => string | null, run: () => void, bias = 0, talk = false) => {
         const dx = x - this.at.x;
         const dz = z - this.at.z;
         const d = Math.hypot(dx, dz);
         if (d > reach) return;
         const score = d + Math.abs(turnTo(this.facing, Math.atan2(dx, dz))) * 0.45 - bias;
-        if (score >= best) return;
         const words = label();
-        if (words) { best = score; pick = { key: "E", label: words, run }; }
+        if (words) found.push({ key: "E", label: words, run, score, talk });
       };
-      for (const p of Object.values(this.folks.people) as Person[]) consider(p.at.x, p.at.z, p.id === "wren" ? 2.4 : 2.3, () => `Talk to ${p.name}`, () => this.speakTo(p.id), 0.7);
+      for (const p of Object.values(this.folks.people) as Person[]) consider(p.at.x, p.at.z, p.id === "wren" ? 2.4 : 2.3, () => `Talk to ${p.name}`, () => this.speakTo(p.id), 0.7, true);
       for (const t of this.things) consider(t.x, t.z, t.reach, t.label, t.run);
-      consider(this.dog.at.x, this.dog.at.z, 1.35, () => "Pet the dog", () => {
+      const dog = memory.has("heard wren dog") ? "Pet Bracken" : "Pet the dog";
+      consider(this.dog.at.x, this.dog.at.z, 1.35, () => (this.dog.busy ? null : dog), () => {
         this.face(this.dog.at.x, this.dog.at.z);
         const first = !this.dog.friend;
         this.dog.pet(this.stage);
+        memory.add("dog");
         this.perform({ long: 1.6, pose: (t) => ({ lean: 0.62, drop: 0.3, Rx: -1, Lx: -0.5, Rk: 1.45, Lk: 1.15, rx: -0.85 + Math.sin(t * 9) * 0.1, re: -0.1 }) });
         if (first) this.say("Come along, then.", 900);
       }, 0.1);
-      for (const h of this.folks.hens) consider(h.at.x, h.at.z, 1.2, () => (h.name && memory.has("asked hen") ? "Pick up Duchess" : "Pick up the hen"), () => this.lift(h), -0.1);
+      for (const h of this.folks.hens) consider(h.at.x, h.at.z, 1.2, () => (h === this.folks.duchess && memory.has("asked hen") ? "Pick up Duchess" : "Pick up the hen"), () => this.lift(h), -0.1);
+      found.sort((a, b) => a.score - b.score);
+      const [pick] = found;
       if (pick) list.push(pick);
+      // Someone standing by doesn't hide what there is to do, nor the other way round
+      const other = pick && found.find((f) => f.talk !== pick.talk);
+      if (other) list.push({ ...other, key: "F" });
+      if (pick?.label === dog && !other && this.dog.friend) list.push({ key: "F", label: "Throw a stick", run: () => this.throwStick() });
     }
     this.actions = list;
     const key = list.map((a) => a.key + a.label).join("|");

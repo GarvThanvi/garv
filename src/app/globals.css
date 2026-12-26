@@ -202,7 +202,7 @@ main { transition: opacity 0.4s ease-in; }
 .title { margin-bottom: 14px; }
 .intro p { text-wrap: pretty; }
 .intro p + p:not(.reach) { margin-top: 14px; }
-.reach { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; margin-top: 26px; }
+.reach { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; margin-top: 26px; }
 .copy { padding: 4px 0; color: var(--quiet); -webkit-tap-highlight-color: transparent; transition: color 0.2s, scale 0.15s ease-out; }
 .copy:active { scale: 0.96; }
 @media (hover: hover) { .copy:hover { color: var(--text); } }

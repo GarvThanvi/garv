@@ -34,7 +34,7 @@ const FOG_LOOP = FOG_W * 2;
 // Tap the knight and he shares a thought.
 const isKnight = (x: number, y: number) => x > 160 && x < 262 && y > 34 && y < 142;
 
-// Three quick taps put the fire out. The knight has something to say about it, then it catches again.
+// A tap puts the fire out. The knight has something to say about it, then it catches again, sooner if it's tapped.
 const isFire = (x: number, y: number) => x > 274 && x < 338 && y > 66 && y < 148;
 const OUT = 100; // frames, about six and a half seconds
 
@@ -129,8 +129,6 @@ export function Campfire() {
 
     const said = { thoughts: 0, dark: 0 };
     let quietAt = 0; // when he will have finished speaking
-    let taps = 0;
-    let tapped = 0;
     let out = 0; // frames until the fire is lit again
     let rest = 0;
     let reply = 0;
@@ -341,19 +339,20 @@ export function Campfire() {
         }, still.matches ? 0 : 420);
       }
     };
-    /** Each tap makes the flames duck and spit. The third in a row puts them out. */
+    /** The flames spit and go out, or, if they're out already, catch again. */
     const smother = () => {
-      if (out) return;
-      const now = performance.now();
-      taps = now - tapped < 1200 ? taps + 1 : 1;
-      tapped = now;
-      lit *= 0.6;
-      for (let i = 0; i < 5 && !still.matches; i++) {
+      for (let i = 0; i < 9 && !still.matches; i++) {
         const full = 18 + Math.random() * 22;
         sparks.push({ x: FIRE.x + Math.random() * 20 - 10, y: FIRE.y - 24, vx: Math.random() * 3 - 1.5, vy: -1.6 - Math.random() * 1.4, life: full, full });
       }
-      if (taps < 3) return;
-      taps = 0;
+      clearTimeout(reply);
+      clearTimeout(rest);
+      if (out) {
+        rekindle();
+        if (still.matches) { lit = 1; render(); }
+        else lit = Math.max(lit, 0.12);
+        return;
+      }
       out = OUT;
       document.documentElement.dataset.fire = "out"; // the embers on the page die down with it
       setLine((last) => ({ ...last, text: "" }));
@@ -445,7 +444,7 @@ export function Campfire() {
     const press = (e: PointerEvent) => {
       held = locate(e);
       const [x, y] = [held.x * 4, held.y * 4];
-      tap = isFire(x, y) && !out ? smother : isKnight(x, y) ? () => { muse(); enter(); } : enter;
+      tap = isFire(x, y) ? smother : isKnight(x, y) ? () => { muse(); enter(); } : enter;
       if (tap === enter) puff(held.x, held.y, 0, 0);
     };
     const drag = (e: PointerEvent) => {

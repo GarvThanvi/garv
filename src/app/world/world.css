@@ -30,6 +30,8 @@ html:has(.world) { overflow: hidden; overscroll-behavior: none; }
 .actions .chip:first-child kbd { background: color-mix(in srgb, var(--bg) 16%, transparent); color: inherit; }
 
 .thought { --shade: #10131c; position: absolute; inset: auto 24px calc(max(24px, env(safe-area-inset-bottom)) + 84px); color: #f6efdc; font-size: 24px; line-height: 24px; text-align: center; text-wrap: balance; text-shadow: 2px 0 var(--shade), -2px 0 var(--shade), 0 2px var(--shade), 0 -2px var(--shade); -webkit-font-smoothing: auto; pointer-events: none; animation: say var(--time) linear both; }
+.thought.call { font-size: 1rem; line-height: 1.4; text-shadow: 0 1px 3px #000c, 0 0 12px #0008; }
+.thought.call b { display: block; font-size: 0.8125rem; font-weight: 500; opacity: 0.75; }
 
 .talk { width: min(100%, 520px); padding: 16px 18px 10px; border-radius: 16px; background: var(--dock); box-shadow: 0 0 0 1px var(--edge), 0 14px 44px var(--shadow); animation: fade 0.18s ease-out; }
 .talk h2 { margin: 0 0 4px; color: var(--quiet); font-size: 0.8125rem; }

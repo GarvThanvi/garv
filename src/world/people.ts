@@ -392,5 +392,6 @@ export const tools = {
   axe: () => new Builder().add(cyl(0.018, 0.022, 0.8, 6), "#93693d", { at: [0, 0, 0.26], turn: [Math.PI / 2, 0, 0] }).add(block(0.03, 0.22, 0.12, 1, 0.7), "#5b616c", { at: [0, -0.08, 0.6], turn: [Math.PI, 0, 0], shine: 1 }).add(box(0.012, 0.03, 0.16), "#cdd5e0", { at: [0, -0.19, 0.6], shine: 1 }).build(),
   spoon: () => new Builder().add(cyl(0.015, 0.018, 0.75, 6), "#93693d", { at: [0, 0, 0.26], turn: [Math.PI / 2, 0, 0] }).add(ball(0.05, 7, 5), "#7a5531", { at: [0, 0, 0.63], size: [1, 0.5, 1.2] }).build(),
   tongs: () => new Builder().add(box(0.014, 0.03, 0.5), "#3c4048", { at: [0.012, 0, 0.2], turn: [0, 0.05, 0] }).add(box(0.014, 0.03, 0.5), "#3c4048", { at: [-0.012, 0, 0.2], turn: [0, -0.05, 0] }).build(),
+  stick: () => new Builder().add(cyl(0.013, 0.02, 0.44, 5), "#6b4b2e", { turn: [Math.PI / 2, 0, 0] }).add(cyl(0.007, 0.011, 0.12, 4), "#6b4b2e", { at: [0.03, 0, 0.08], turn: [Math.PI / 2, 0.7, 0] }).build(),
   rod: () => new Builder().add(cyl(0.006, 0.018, 2.5, 5), "#93693d", { at: [0, 0, 1.05], turn: [Math.PI / 2, 0, 0] }).add(cyl(0.024, 0.024, 0.2, 6), "#4a2618", { at: [0, 0, -0.05], turn: [Math.PI / 2, 0, 0] }).build(),
 };

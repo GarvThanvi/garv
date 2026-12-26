@@ -37,6 +37,8 @@ export class Person {
   facing: number;
   protected turned = 0;
   protected own = Math.random() * 9; // so nobody moves in step
+  private missed = true; // you've been away
+  private waving = 0;
 
   constructor(readonly id: Who, s: Stage, x: number, z: number, readonly home: number, private seated = false) {
     this.figure = villager(LOOKS[id], s.paint);
@@ -51,6 +53,8 @@ export class Person {
   /** Their work. Returns the pose and how sharply to move into it. */
   protected work(s: Stage): [Pose, number] { void s; return [{}, 8]; }
   protected idle(): Pose { return {}; }
+  /** Raises a hand to you, or to get your attention. */
+  wave() { this.waving = 1.9; }
 
   step(s: Stage) {
     const away = this.at.distanceTo(s.walker);
@@ -70,9 +74,19 @@ export class Person {
       [pose, rate] = this.work(s);
       if (!this.seated && this.id !== "wren") this.facing += turnTo(this.facing, this.home) * ease(4, s.dt);
     }
+    if (away > 16) this.missed = true;
+    else if (away < 7.5 && this.missed) { this.missed = false; if (this.id !== "anselm" && this.id !== "aldric") this.wave(); }
+    this.waving -= s.dt;
+    const greeting = this.waving > 0 && !this.talking;
+    if (greeting) {
+      const to = Math.sin(this.waving * 11) * 0.3;
+      Object.assign(pose, { lx: -2.75, le: -0.35, lz: 0.42 + to, lw: 0 });
+      if (this.id === "wren") Object.assign(pose, { rx: -2.75, re: -0.35, rz: -0.42 + to, lean: 0, drop: -0.05 * Math.abs(Math.sin(this.waving * 9)) });
+      rate = Math.max(rate, 11);
+    }
     // They look up when he comes close
     const seen = turnTo(this.facing + (pose.twist ?? 0), toward);
-    const near = away < (this.talking ? 9 : 4.6) && Math.abs(seen) < (this.talking ? 2.8 : 1.9);
+    const near = away < (this.talking ? 9 : greeting ? 12 : 4.6) && Math.abs(seen) < (this.talking ? 2.8 : 1.9);
     this.turned += ((near ? clamp(seen, -1.2, 1.2) : 0) - this.turned) * ease(5, s.dt);
     if (near) {
       if (this.seated) pose.twist = (pose.twist ?? 0) + this.turned * 0.35;
@@ -145,6 +159,7 @@ export class Billet {
   private whole: THREE.Mesh;
   private halves: THREE.Mesh[];
   private split = -1;
+  private throw = 1;
   readonly at: THREE.Vector3;
   constructor(s: Stage, place: "wood", x: number, z: number, private turn: number) {
     const [wx, wz] = yard(place, x, z);
@@ -158,24 +173,29 @@ export class Billet {
   }
   get ready() { return this.whole.visible; }
   nudge() { this.whole.rotation.z = 0.12; }
-  chop(s: Stage) {
+  /** A clean blow throws the halves further. */
+  chop(s: Stage, clean = false) {
     this.split = 0;
+    this.throw = clean ? 1.5 : 1;
     this.whole.visible = false;
-    for (let i = 0; i < 12; i++) s.motes.add({ x: this.at.x, y: this.at.y + 0.25, z: this.at.z, vx: (Math.random() - 0.5) * 3.4, vy: 1 + Math.random() * 2.4, vz: (Math.random() - 0.5) * 3.4, size: 0.045, life: 0.9, color: Math.random() > 0.5 ? "#d7b27a" : "#8a6338", fall: 9, floor: this.at.y - 0.48 });
+    for (let i = 0; i < (clean ? 26 : 12); i++) s.motes.add({ x: this.at.x, y: this.at.y + 0.25, z: this.at.z, vx: (Math.random() - 0.5) * 3.4, vy: 1 + Math.random() * 2.4, vz: (Math.random() - 0.5) * 3.4, size: 0.045, life: 0.9, color: Math.random() > 0.5 ? "#d7b27a" : "#8a6338", fall: 9, floor: this.at.y - 0.48 });
   }
   step(dt: number) {
     this.whole.rotation.z *= Math.exp(-dt * 5);
     if (this.split < 0) return;
+    const before = this.split;
     this.split += dt;
+    if (before < 1.3 && this.split >= 1.3) this.whole.visible = true; // the next one's set down
+    this.whole.position.y = this.at.y + Math.max(0, 1.55 - this.split) ** 2 * 5;
     const t = Math.min(this.split, 0.62);
     this.halves.forEach((h, i) => {
       const side = i ? 1 : -1;
       h.visible = this.split < 2.7;
-      const out = side * (0.09 + t * 1.15);
+      const out = side * (0.09 + t * 1.15 * this.throw);
       h.position.set(this.at.x + Math.cos(this.turn) * out, Math.max(this.at.y - 0.43, this.at.y + 0.2 + t * 1.4 - t * t * 5.6), this.at.z - Math.sin(this.turn) * out);
       h.rotation.set(0, this.turn + (i ? 0 : Math.PI), -Math.min(1.5, t * 3.4), "YXZ");
     });
-    if (this.split > 2.9) { this.split = -1; this.whole.visible = true; }
+    if (this.split > 2.9) { this.split = -1; this.whole.position.y = this.at.y; }
   }
 }
 
@@ -239,6 +259,7 @@ export class Tackle {
   private line: THREE.Line;
   private float: THREE.Mesh;
   under = 0; // the float is pulled down by this much
+  readonly drag = { x: 0, z: 0 }; // or dragged about
   private tip = new THREE.Vector3();
   private bob = new THREE.Vector3();
   constructor(s: Stage, hand: THREE.Object3D, private x: number, private z: number) {
@@ -257,7 +278,7 @@ export class Tackle {
     if (!this.rod.visible) return;
     this.rod.localToWorld(this.tip.set(0, 0, 2.28));
     const y = WATER + 0.03 + Math.sin(s.time * 1.7 + this.x) * 0.018 - this.under;
-    this.bob.set(this.x, y, this.z).lerp(this.tip, 1 - out);
+    this.bob.set(this.x + this.drag.x, y, this.z + this.drag.z).lerp(this.tip, 1 - out);
     this.bob.y += Math.sin(out * Math.PI) * 0.7 - (1 - out) * 0.5;
     this.float.position.copy(this.bob);
     this.float.rotation.z = Math.sin(s.time * 1.3) * 0.15;
@@ -304,12 +325,15 @@ export class Bird {
   private much = 0;
   private scare = 0;
   private flap = 0;
-  constructor(s: Stage, color: string, private home: [number, number], private range: number, readonly name?: string) {
+  constructor(s: Stage, private color: string, private home: [number, number], private range: number, readonly name: string) {
     this.hen = new Hen(color, s.paint);
     this.goal = home;
     this.at.set(home[0] + (Math.random() - 0.5) * range, 0, home[1] + (Math.random() - 0.5) * range);
     s.scene.add(this.hen.root);
   }
+  scared = false; // by the knight, just now
+  /** Loses a few feathers over it. */
+  shed(s: Stage, n: number) { for (let i = 0; i < n; i++) s.motes.add({ x: this.at.x, y: this.at.y + 0.35, z: this.at.z, vx: (Math.random() - 0.5) * 1.6, vy: 0.7 + Math.random() * 0.8, vz: (Math.random() - 0.5) * 1.6, size: 0.05, life: 2.2, color: this.color, wander: 3, drag: 1.6, fall: 0.7, floor: s.land.height(this.at.x, this.at.z) + 0.02 }); }
   move(home: [number, number], range: number) { this.home = home; this.range = range; this.goal = home; this.rest = 0; }
   /** `chaser` is anyone running at it, besides the knight. */
   step(s: Stage, chaser?: THREE.Vector3) {
@@ -333,6 +357,8 @@ export class Bird {
       this.scare = 1;
       this.flap = 1;
       s.sound.cluck(loud(s, this.at.x, this.at.z, 16));
+      if (who === s.walker) this.scared = true;
+      this.shed(s, 3);
     }
     this.scare = Math.max(0, this.scare - s.dt * 0.8);
     const dx = this.goal[0] - this.at.x;
@@ -397,7 +423,7 @@ class Child extends Person {
 export type Folks = { people: Record<Who, Person>; hens: Bird[]; duchess: Bird };
 export function gather(s: Stage, lost: [number, number], home: boolean): Folks {
   const duchess = new Bird(s, "#7a4a26", home ? COOP_YARD : lost, home ? 2.2 : 1.6, "Duchess");
-  const hens = [new Bird(s, "#e6dccb", COOP_YARD, 2.2), new Bird(s, "#3b3532", COOP_YARD, 2.2), new Bird(s, "#d9b98a", COOP_YARD, 2.2)];
+  const hens = [new Bird(s, "#e6dccb", COOP_YARD, 2.2, "Gerald"), new Bird(s, "#3b3532", COOP_YARD, 2.2, "Pepper"), new Bird(s, "#d9b98a", COOP_YARD, 2.2, "Biscuit")];
   return {
     people: { aldric: new Smith(s), maren: new Herbalist(s), tobb: new Woodcutter(s), wren: new Child(s, hens), osric: new Fisher(s), anselm: new Reader(s) },
     hens: [duchess, ...hens], duchess,
@@ -416,20 +442,45 @@ export class Dog {
   private lie = 1;
   private happy = 0;
   private bored = 0;
-  constructor(s: Stage) { this.beast = new Beast(COATS.dog, s.paint); s.scene.add(this.beast.root); }
+  private errand: { x: number; z: number; carrying: boolean; wait: number } | null = null;
+  private mouthful: THREE.Mesh;
+  onReturn: () => void = () => {};
+  constructor(s: Stage) {
+    this.beast = new Beast(COATS.dog, s.paint);
+    s.scene.add(this.beast.root);
+    this.mouthful = mesh(tools.stick(), s.paint.folk);
+    this.mouthful.position.set(0, 0.095, 0.27);
+    this.mouthful.rotation.y = Math.PI / 2;
+    this.mouthful.visible = false;
+    this.beast.neck.add(this.mouthful);
+  }
+  get busy() { return !!this.errand; }
+  get carrying() { return !!this.errand?.carrying; }
+  /** Off after a stick that will land at x, z in `wait` seconds. */
+  fetch(x: number, z: number, wait: number) { this.errand = { x, z, carrying: false, wait }; this.happy = 0; }
   pet(s: Stage) { this.happy = 4; this.friend = true; s.sound.bark(); }
   step(s: Stage, seated: THREE.Vector3 | null, behind: number) {
     this.happy -= s.dt;
     let gx = this.at.x;
     let gz = this.at.z;
     let stop = 0.2;
-    if (this.friend && seated) { gx = seated.x; gz = seated.z; }
+    const job = this.errand;
+    if (job) {
+      job.wait -= s.dt;
+      if (!job.carrying) {
+        gx = job.x; gz = job.z; stop = 0.35;
+        if (job.wait < 0 && Math.hypot(gx - this.at.x, gz - this.at.z) < 0.5) { job.carrying = this.mouthful.visible = true; s.sound.pick(); }
+      } else {
+        gx = s.walker.x; gz = s.walker.z; stop = 1.1;
+        if (Math.hypot(gx - this.at.x, gz - this.at.z) < 1.35) { this.errand = null; this.mouthful.visible = false; this.happy = 2.5; s.sound.bark(); this.onReturn(); }
+      }
+    } else if (this.friend && seated) { gx = seated.x; gz = seated.z; }
     else if (this.friend) { gx = s.walker.x - Math.sin(behind) * 1.1 + Math.cos(behind) * 0.9; gz = s.walker.z - Math.cos(behind) * 1.1 - Math.sin(behind) * 0.9; stop = this.much > 0.2 ? 0.3 : 1.1; }
     const dx = gx - this.at.x;
     const dz = gz - this.at.z;
     const d = Math.hypot(dx, dz);
-    if (d > 32) { this.at.x = s.walker.x - Math.sin(behind) * 7; this.at.z = s.walker.z - Math.cos(behind) * 7; } // caught up while nobody was looking
-    const go = d > stop && this.happy < 3;
+    if (d > 32 && !job) { this.at.x = s.walker.x - Math.sin(behind) * 7; this.at.z = s.walker.z - Math.cos(behind) * 7; } // caught up while nobody was looking
+    const go = d > stop && (this.happy < 3 || !!job);
     const v = go ? clamp(d * 1.7, 0.9, 6.6) : 0;
     if (go) {
       this.facing += turnTo(this.facing, Math.atan2(dx, dz)) * ease(8, s.dt);
@@ -439,9 +490,9 @@ export class Dog {
     } else {
       this.bored += s.dt;
       const toward = seated ? Math.atan2(-this.at.x, -this.at.z) : Math.atan2(s.walker.x - this.at.x, s.walker.z - this.at.z);
-      if (this.friend) this.facing += turnTo(this.facing, toward) * ease(3, s.dt);
+      if (this.friend && !job) this.facing += turnTo(this.facing, toward) * ease(3, s.dt);
     }
-    const down = !go && this.happy < 0 && (!this.friend || (seated && this.bored > 1) || this.bored > 9) ? 1 : 0;
+    const down = !go && !job && this.happy < 0 && (!this.friend || (seated && this.bored > 1) || this.bored > 9) ? 1 : 0;
     this.lie += (down - this.lie) * ease(down ? 2.5 : 7, s.dt);
     this.much += (clamp(v / 3, 0, 1) - this.much) * ease(8, s.dt);
     this.phase += s.dt * (5 + v * 2.6) * (go ? 1 : 0);
