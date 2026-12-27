@@ -23,6 +23,9 @@ export type View = {
   line: { id: number; text: string; who?: string }; // the knight, thinking aloud, or somebody calling out
   walked: boolean; // he knows how to move
   map: boolean; // the whole map is open
+  free: boolean; // the mouse is out, so it isn't steering the view
+  pick: number; // the reply he's about to give
+  hurry: number; // the talk whose words should all be there at once
 };
 type Action = { key: string; label: string; run: () => void };
 type Thing = { x: number; z: number; reach: number; label: () => string | null; run: () => void };
@@ -106,6 +109,8 @@ export class Game {
   private carrying: Bird | null = null;
   private chat: { who: Who; page: Page } | null = null;
   private chatId = 0;
+  private pick = 0;
+  private typing = false;
   private lineId = 0;
   private fishing: { t: number; bite: number; state: "cast" | "wait" | "bite" | "fight"; won: number } | null = null;
   private tackle!: Tackle;
@@ -252,7 +257,8 @@ export class Game {
     await Promise.race([ready, new Promise((done) => setTimeout(done, 6000))]);
     if (this.closed) return;
     this.draw();
-    this.tell({ ready: true });
+    this.tell({ ready: true, free: this.steers });
+    if (navigator.userActivation?.isActive) this.capture(); // he came by the banner, so he's already playing
     this.last = performance.now();
     cancelAnimationFrame(this.frame);
     this.frame = requestAnimationFrame(this.loop);
@@ -796,11 +802,24 @@ export class Game {
     this.map(false);
     const page = folk[who].pages[id];
     this.chat = { who, page };
+    this.pick = 0;
+    this.typing = false;
     this.props.hold(page.holds ?? null);
-    this.tell({ talk: { id: ++this.chatId, who, name: folk[who].name, text: page.says, replies: this.replies().map((r) => r.say) } });
+    this.tell({ pick: 0, talk: { id: ++this.chatId, who, name: folk[who].name, text: page.says, replies: this.replies().map((r) => r.say) } });
   }
   private replies(): Reply[] {
     return this.chat ? this.chat.page.replies.filter((r) => this.knows(r.needs) && !(r.unless && memory.has(r.unless))) : [];
+  }
+  /** Without a cursor, replies are chosen with the walking keys or the wheel. */
+  private browse(by: number) {
+    const n = this.replies().length;
+    if (n) this.tell({ pick: (this.pick = (this.pick + by + n) % n) });
+  }
+  /** The first press finishes what they're saying, the next one answers. */
+  private reply() {
+    if (!this.typing) return this.answer(this.pick);
+    this.voice(1, false);
+    this.tell({ hurry: this.chatId });
   }
   answer(i: number) {
     const r = this.replies()[i];
@@ -823,7 +842,7 @@ export class Game {
   /** Called as their words appear, one letter at a time. */
   voice(letter: number, more: boolean) {
     if (!this.chat) return;
-    this.folks.people[this.chat.who].speaking = more;
+    this.typing = this.folks.people[this.chat.who].speaking = more;
     if (letter % 3 === 0 && more) this.sound.speak(folk[this.chat.who].pitch);
   }
 
@@ -838,15 +857,43 @@ export class Game {
 
   act(i: number) { this.sound.wake(); if (!this.deed || this.deed.tap) this.actions[i]?.run(); }
 
+  /** Whether the mouse can steer the view here. */
+  private get steers() { return !this.touch && "requestPointerLock" in this.canvas; }
+  private get held() { return document.pointerLockElement === this.canvas; }
+  private again = 0;
+  /** Hides the mouse, and has it steer the view until Escape is pressed. */
+  capture(retry = true) {
+    clearTimeout(this.again);
+    if (!this.steers || this.held) return;
+    // Browsers refuse for about a second after Escape, so it asks once more. Older ones don't return a promise.
+    const no = () => { if (retry && !this.closed) this.again = window.setTimeout(() => { if (!this.closed && document.hasFocus()) this.capture(false); }, 1300); };
+    try { void Promise.resolve(this.canvas.requestPointerLock() as unknown).catch(no); } catch { no(); }
+  }
+  private turn(dx: number, dy: number, k: number) {
+    this.cam.yaw -= dx * k;
+    this.cam.pitch = clamp(this.cam.pitch + dy * k * 0.8, -0.12, 1.15);
+    this.aim = { yaw: this.cam.yaw, pitch: this.cam.pitch };
+    this.dragged = this.time;
+  }
+
   private listen() {
     const on = { signal: this.gone.signal };
     window.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       this.sound.wake();
+      if (e.code === "Escape") {
+        clearTimeout(this.again);
+        if (this.held) return document.exitPointerLock(); // in full screen, the browser may leave this to the page
+      }
+      else if (!e.repeat && /^(Key|Arrow|Space|Digit)/.test(e.code) && !(e.target as Element).closest?.("button, a")) this.capture();
       if (this.chat) {
         const n = Number(e.key);
         if (n >= 1 && n <= 4) this.answer(n - 1);
         if (e.key === "Escape") this.leave();
+        if (e.repeat || (e.target as Element).closest?.("button, a")) return;
+        if (e.code === "KeyW" || e.code === "ArrowUp") this.browse(-1);
+        if (e.code === "KeyS" || e.code === "ArrowDown") this.browse(1);
+        if (/^(KeyE|Enter|Space)$/.test(e.code)) { e.preventDefault(); this.reply(); }
         return;
       }
       if (/^(Arrow|Space)/.test(e.code) && !(e.target as Element).closest?.("button, a")) e.preventDefault();
@@ -871,13 +918,24 @@ export class Game {
     }, on);
 
     const c = this.canvas;
+    document.addEventListener("pointerlockchange", () => {
+      if (this.held) (document.activeElement as HTMLElement | null)?.blur?.(); // or Space would press the last button he clicked
+      else this.keys.clear();
+      this.fingers.clear();
+      this.tell({ free: !this.held });
+    }, on);
     // Stops those same browsers from pulling the page down or swiping back mid-walk
     for (const type of ["touchstart", "touchmove"]) c.addEventListener(type, (e) => { if (e.cancelable) e.preventDefault(); }, { ...on, passive: false });
     c.addEventListener("touchend", () => this.sound.wake(), on); // iPhones only allow sound once a finger lifts
     c.addEventListener("contextmenu", (e) => e.preventDefault(), on);
     c.addEventListener("pointerdown", (e) => {
       this.sound.wake();
+      const reading = this.chart?.open;
       this.map(false);
+      if (e.pointerType === "mouse") {
+        if (this.held) { if (e.button === 0 && !reading) { if (this.chat) this.reply(); else this.act(0); } return; }
+        this.capture();
+      }
       (document.activeElement as HTMLElement | null)?.blur?.();
       try { c.setPointerCapture(e.pointerId); } catch { /* already lifted */ }
       const stick = e.pointerType !== "mouse" && e.clientX < window.innerWidth * 0.5 && ![...this.fingers.values()].some((f) => f.stick);
@@ -885,6 +943,11 @@ export class Game {
       if (stick && !this.chat) { this.knob.style.translate = `${e.clientX}px ${e.clientY}px`; this.knob.dataset.on = ""; }
     }, on);
     c.addEventListener("pointermove", (e) => {
+      if (this.held) {
+        // Some browsers report a wild leap now and then
+        if (!this.chat && Math.hypot(e.movementX, e.movementY) < 400) this.turn(e.movementX, e.movementY, 0.0026);
+        return;
+      }
       const f = this.fingers.get(e.pointerId);
       if (!f) return;
       const dx = e.clientX - f.x;
@@ -898,18 +961,15 @@ export class Game {
       }
       f.x = e.clientX;
       f.y = e.clientY;
-      const k = e.pointerType === "mouse" ? 0.0048 : 0.0068;
-      this.cam.yaw -= dx * k;
-      this.cam.pitch = clamp(this.cam.pitch + dy * k * 0.8, -0.12, 1.15);
-      this.aim = { yaw: this.cam.yaw, pitch: this.cam.pitch };
-      this.dragged = this.time;
+      this.turn(dx, dy, e.pointerType === "mouse" ? 0.0048 : 0.0068);
     }, on);
     const lift = (e: PointerEvent) => { const f = this.fingers.get(e.pointerId); this.fingers.delete(e.pointerId); if (f?.stick) this.rest(); };
     c.addEventListener("pointerup", lift, on);
     c.addEventListener("pointercancel", lift, on);
-    c.addEventListener("wheel", (e) => { e.preventDefault(); this.pulled = clamp(this.pulled * (1 + e.deltaY * 0.001), 0.55, 1.9); }, { ...on, passive: false });
+    c.addEventListener("wheel", (e) => { e.preventDefault(); if (this.chat) { if (this.time - this.rolled > 0.12 && e.deltaY) { this.rolled = this.time; this.browse(Math.sign(e.deltaY)); } return; } this.pulled = clamp(this.pulled * (1 + e.deltaY * 0.001), 0.55, 1.9); }, { ...on, passive: false });
     c.addEventListener("webglcontextlost", (e) => e.preventDefault(), on);
   }
+  private rolled = 0;
   private rest() {
     this.stick = { x: 0, y: 0 };
     delete this.knob.dataset.on;
@@ -1423,6 +1483,8 @@ export class Game {
 
   close() {
     this.closed = true;
+    clearTimeout(this.again);
+    if (this.held) document.exitPointerLock();
     cancelAnimationFrame(this.frame);
     this.gone.abort();
     this.sound.close();
