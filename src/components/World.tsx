@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Game, View } from "@/world/game";
 import { paintBrowserBars } from "./clock";
 import { pixel, speechTime } from "./Speech";
@@ -18,6 +18,14 @@ export function World() {
   const [view, setView] = useState(START);
   const [failed, setFailed] = useState(false);
   const [quiet, setQuiet] = useState(false);
+
+  // The page behind stays put while you walk. Next keeps the forest around, hidden, after you leave,
+  // so a rule that only looked for it in the page would go on holding the portfolio still.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.walking = "";
+    return () => { delete root.dataset.walking; };
+  }, []);
 
   useEffect(() => {
     let gone = false;

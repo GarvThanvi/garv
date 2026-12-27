@@ -1,6 +1,6 @@
 /* The forest (see World.tsx). The buttons take the page's colours, so they turn with the time of day too. */
 .world { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: #0b0d14; color: var(--text); font-size: 0.875rem; line-height: 1.5; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-html:has(.world) { overflow: hidden; overscroll-behavior: none; }
+:root[data-walking] { overflow: hidden; overscroll-behavior: none; }
 .stage { position: absolute; inset: 0; opacity: 0; transition: opacity 1.1s ease-out; }
 .world[data-ready] .stage { opacity: 1; }
 .stage canvas { display: block; image-rendering: pixelated; touch-action: none; cursor: grab; }
