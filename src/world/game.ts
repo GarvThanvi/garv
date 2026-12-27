@@ -4,6 +4,7 @@ import { knight as lines } from "@/data/content";
 import { calls, folk, type Known, type Page, type Reply, type Who } from "@/data/folk";
 import { Flames, Halos, Motes, Sky, Water } from "./air";
 import { cat as makeCat } from "./beasts";
+import { Chart } from "./chart";
 import { type Forest, mushroom, plant, type Trunk } from "./flora";
 import { BELL, BENCH, CANDLES, CAT, HEARTH, POT, ROPE, SEATS, settle, SHRINE_TURN, SPARE, type Built } from "./huts";
 import { Builder, clamp, cyl, ease, mesh, mix, paints, type Paints, shared, smooth, turnTo } from "./kit";
@@ -21,6 +22,7 @@ export type View = {
   talk: Talk | null;
   line: { id: number; text: string; who?: string }; // the knight, thinking aloud, or somebody calling out
   walked: boolean; // he knows how to move
+  map: boolean; // the whole map is open
 };
 type Action = { key: string; label: string; run: () => void };
 type Thing = { x: number; z: number; reach: number; label: () => string | null; run: () => void };
@@ -83,6 +85,7 @@ export class Game {
   private wings!: Wings;
   private cat!: ReturnType<typeof makeCat>;
   private stage!: Stage;
+  private chart!: Chart;
   private things: Thing[] = [];
 
   private knight!: Knight;
@@ -147,7 +150,7 @@ export class Game {
   private closed = false;
   private touch: boolean;
 
-  constructor(private host: HTMLElement, private knob: HTMLElement, private tell: (v: Partial<View>) => void, private lost: () => void) {
+  constructor(private host: HTMLElement, private knob: HTMLElement, private corner: HTMLElement, private tell: (v: Partial<View>) => void, private lost: () => void) {
     this.touch = window.matchMedia("(pointer: coarse)").matches;
     this.level = this.touch ? 1 : 0;
     // Begin a step above where this device settled last time, in case that was a bad day
@@ -177,6 +180,7 @@ export class Game {
     await breath();
     ({ trunks: this.trunks, forest: this.forest } = plant(this.scene, this.land, this.paint, this.touch));
     await breath();
+    const wild = this.trunks.length; // the rest are posts and barrels
     this.built = settle(this.scene, this.land, this.paint, this.trunks);
     await breath();
     this.sky = new Sky(this.scene, this.land, this.touch);
@@ -200,6 +204,9 @@ export class Game {
     this.cat.root.rotation.y = PLACES.herbs.a;
     this.scene.add(this.cat.root);
 
+    await breath();
+    const trees = this.trunks.slice(0, wild);
+    this.chart = new Chart(this.corner, this.land, trees, this.built, Object.values(this.folks.people).map((p) => ({ name: p.name.replace("Brother ", ""), at: p.at })));
     await breath();
     this.knight = new Knight(this.paint);
     this.scene.add(this.knight.root);
@@ -786,6 +793,7 @@ export class Game {
     this.open(who, about ?? pages(open)[turn % pages(open).length]);
   }
   private open(who: Who, id: string) {
+    this.map(false);
     const page = folk[who].pages[id];
     this.chat = { who, page };
     this.props.hold(page.holds ?? null);
@@ -821,6 +829,13 @@ export class Game {
 
   // ---- controls ----
 
+  /** Opens or folds away the whole map. */
+  map(open = !this.chart?.open) {
+    if (!this.chart || open === this.chart.open || (open && this.chat)) return;
+    this.chart.open = open;
+    this.tell({ map: open });
+  }
+
   act(i: number) { this.sound.wake(); if (!this.deed || this.deed.tap) this.actions[i]?.run(); }
 
   private listen() {
@@ -836,6 +851,8 @@ export class Game {
       }
       if (/^(Arrow|Space)/.test(e.code) && !(e.target as Element).closest?.("button, a")) e.preventDefault();
       if (e.repeat) return;
+      if (e.code === "KeyM") this.map();
+      if (e.code === "Escape") this.map(false);
       this.keys.add(e.code);
       if (e.code === "Space" && !(e.target as Element).closest?.("button, a")) this.jump();
       const k = this.actions.findIndex((a) => `Key${a.key}` === e.code);
@@ -860,6 +877,7 @@ export class Game {
     c.addEventListener("contextmenu", (e) => e.preventDefault(), on);
     c.addEventListener("pointerdown", (e) => {
       this.sound.wake();
+      this.map(false);
       (document.activeElement as HTMLElement | null)?.blur?.();
       try { c.setPointerCapture(e.pointerId); } catch { /* already lifted */ }
       const stick = e.pointerType !== "mouse" && e.clientX < window.innerWidth * 0.5 && ![...this.fingers.values()].some((f) => f.stick);
@@ -964,6 +982,7 @@ export class Game {
     this.judge(real);
     this.step(Math.min(0.05, real));
     this.draw();
+    if (this.drawn % 2) this.chart.draw(this.at, this.facing, this.cam.yaw, !!this.chat || (this.seat >= 0 && !this.chart.open));
   };
 
   private step(dt: number) {
@@ -1407,6 +1426,7 @@ export class Game {
     cancelAnimationFrame(this.frame);
     this.gone.abort();
     this.sound.close();
+    this.chart?.close();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();

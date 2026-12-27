@@ -37,7 +37,7 @@ Then open http://localhost:3000. Use `npm run build` for a production build. No 
 | Resume | `public/Garv_Thanvi_Resume.pdf` (keep the file name) |
 | Morning, evening and night themes | `src/components/clock.ts`, colours in `globals.css` |
 | What the people in the forest say | `src/data/folk.ts` |
-| The forest itself | `src/world/`: `land.ts` for the ground and where things stand, `huts.ts`, `people.ts`, `life.ts` for what everyone does, `props.ts` for what he holds, `game.ts` for the controls, camera and how much detail each device gets, `lens.ts` for the glow and the dots |
+| The forest itself | `src/world/`: `land.ts` for the ground and where things stand, `huts.ts`, `people.ts`, `life.ts` for what everyone does, `props.ts` for what he holds, `chart.ts` for the map, `game.ts` for the controls, camera and how much detail each device gets, `lens.ts` for the glow and the dots |
 | Buttons and words over the forest | `src/components/World.tsx`, `src/app/world/world.css` |
 | Banner animation | `src/components/Campfire.tsx` |
 | Banner artwork | the knight in `scripts/campfire-model.mjs`, the trees in `scripts/campfire-assemble.mjs`, then run `node scripts/render-campfire.mjs` |

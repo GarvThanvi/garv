@@ -84,6 +84,7 @@ export class Land {
   readonly heights = new Float32Array((CELLS + 1) ** 2);
   readonly ground: THREE.Mesh;
   readonly depth: THREE.DataTexture;
+  picture!: HTMLCanvasElement; // the ground from above, as painted
 
   constructor() {
     const step = SIZE / CELLS;
@@ -145,7 +146,7 @@ export class Land {
 
   private paint() {
     const N = 640;
-    const canvas = document.createElement("canvas");
+    const canvas = (this.picture = document.createElement("canvas"));
     canvas.width = canvas.height = N;
     const ctx = canvas.getContext("2d")!;
     const img = ctx.createImageData(N, N);

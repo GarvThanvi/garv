@@ -6,7 +6,7 @@ import type { Game, View } from "@/world/game";
 import { paintBrowserBars } from "./clock";
 import { pixel, speechTime } from "./Speech";
 
-const START: View = { ready: false, actions: [], talk: null, line: { id: 0, text: "" }, walked: false };
+const START: View = { ready: false, actions: [], talk: null, line: { id: 0, text: "" }, walked: false, map: false };
 const PACE = 26; // ms per letter when people talk
 const QUIET = "world-quiet";
 
@@ -14,6 +14,7 @@ const QUIET = "world-quiet";
 export function World() {
   const host = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
+  const corner = useRef<HTMLButtonElement>(null);
   const game = useRef<Game | null>(null);
   const [view, setView] = useState(START);
   const [failed, setFailed] = useState(false);
@@ -34,7 +35,7 @@ export function World() {
     paintBrowserBars();
     import("@/world/game").then(({ Game }) => {
       if (gone) return;
-      game.current = mine = new Game(host.current!, knob.current!, (change) => setView((now) => ({ ...now, ...change })), () => setFailed(true));
+      game.current = mine = new Game(host.current!, knob.current!, corner.current!, (change) => setView((now) => ({ ...now, ...change })), () => setFailed(true));
       let hush = false;
       try { hush = localStorage.getItem(QUIET) === "1"; } catch {}
       game.current.sound.on = !hush;
@@ -71,6 +72,7 @@ export function World() {
           <button type="button" className="chip" onClick={toggleSound}>{quiet ? "Sound off" : "Sound on"}</button>
         </span>
       </nav>
+      <button type="button" className="map" ref={corner} data-open={view.map || undefined} aria-label="Map" aria-expanded={view.map} onClick={(e) => { game.current?.map(); if (e.detail) e.currentTarget.blur(); }}><canvas /></button>
       <dl id="keys" popover="auto" className="keys">
         <div className="mouse"><dt>Walk</dt><dd>W A S D</dd></div>
         <div className="mouse"><dt>Run</dt><dd>Shift</dd></div>
@@ -79,9 +81,11 @@ export function World() {
         <div className="mouse"><dt>Jump</dt><dd>Space</dd></div>
         <div className="mouse"><dt>Talk, sit, pick up</dt><dd>E</dd></div>
         <div className="mouse"><dt>Reply</dt><dd>1 to 4</dd></div>
+        <div className="mouse"><dt>Map</dt><dd>M</dd></div>
         <div className="touch"><dt>Walk</dt><dd>Drag on the left</dd></div>
         <div className="touch"><dt>Run</dt><dd>Drag further</dd></div>
         <div className="touch"><dt>Look around</dt><dd>Drag on the right</dd></div>
+        <div className="touch"><dt>Whole map</dt><dd>Tap the small one</dd></div>
       </dl>
 
       {view.line.text && <Thought key={view.line.id} {...view.line} />}
