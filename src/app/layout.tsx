@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
 import { themeScript } from "@/components/clock";
 import { inAppScript } from "@/components/gmail";
+import { Scrollbar } from "@/components/Scrollbar";
 import "./globals.css";
 
 // Its stand-ins while it loads are in globals.css
@@ -24,7 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={sans.variable} data-scroll-behavior="smooth" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: `${themeScript};${inAppScript}` }} /></head>
-      <body>{children}</body>
+      <body>{children}<Scrollbar /></body>
     </html>
   );
 }

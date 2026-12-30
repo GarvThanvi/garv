@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 /**
- * Holds back the entrance of anything below the fold until it's scrolled to, once.
+ * Holds back the entrance of anything below the fold until it's about to be scrolled to, once.
  * The animation itself is CSS (see [data-rise]), so without JavaScript everything simply shows.
  */
 export function Reveal() {
@@ -14,7 +14,7 @@ export function Reveal() {
         target.setAttribute("data-reveal", "shown");
         seen.unobserve(target);
       }
-    }, { rootMargin: "0px 0px -40px" });
+    }, { rootMargin: "0px 0px 60px" });
 
     const groups = document.querySelectorAll("[data-reveal='']");
     for (const group of groups) {

@@ -10,6 +10,8 @@ const SECTIONS = [
   { id: "education", label: "Education" },
 ];
 
+const RELEASES = ["wheel", "touchmove", "keydown", "pointerdown"]; // any of these may be the reader scrolling
+
 /** Section links that stay at the bottom of the screen. The light pill marks the section being read. */
 export function Dock() {
   const [active, setActive] = useState("top");
@@ -39,12 +41,12 @@ export function Dock() {
     locate();
     window.addEventListener("scroll", scroll, { passive: true });
     window.addEventListener("resize", scroll);
-    for (const type of ["wheel", "touchmove", "keydown"]) window.addEventListener(type, release, { passive: true });
+    for (const type of RELEASES) window.addEventListener(type, release, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", scroll);
       window.removeEventListener("resize", scroll);
-      for (const type of ["wheel", "touchmove", "keydown"]) window.removeEventListener(type, release);
+      for (const type of RELEASES) window.removeEventListener(type, release);
     };
   }, []);
 
