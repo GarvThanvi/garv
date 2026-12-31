@@ -10,7 +10,7 @@ const sans = Geist({ variable: "--font-sans", subsets: ["latin"], adjustFontFall
 
 const title = "Garv Thanvi, software developer";
 const description =
-  "Software Developer at Qrata, Mumbai. AI agents, backend systems and dashboards.";
+  "Software Developer at Qrata, Mumbai.";
 
 export const metadata: Metadata = {
   title,

@@ -32,7 +32,7 @@ export default function Home() {
             <ThemeSwitch />
           </div>
           <p {...rise(1)}>
-            I&apos;m a software developer at Qrata in Mumbai, working on backend systems and AI agents. You can read more in <a href="#work">my experience</a>.
+            I&apos;m a software developer at Qrata in Mumbai. Learn more about me in <a href="#work">my experience</a>.
           </p>
           <p {...rise(2)}>
             I also like reading, and you can find me live streaming projects and reviewing books on <a href={profile.youtube} target="_blank" rel="noreferrer">YouTube</a>.
